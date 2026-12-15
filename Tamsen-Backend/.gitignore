@@ -1,0 +1,77 @@
+############################
+# Build output
+############################
+target/
+build/
+out/
+
+############################
+# Logs
+############################
+*.log
+logs/
+build-log.txt
+
+############################
+# Maven
+############################
+.mvn/wrapper/maven-wrapper.jar
+
+############################
+# IDE — IntelliJ
+############################
+.idea/
+*.iml
+
+############################
+# IDE — Eclipse / STS
+############################
+.metadata/
+.settings/
+.classpath
+.project
+.factorypath
+
+############################
+# VS Code
+############################
+.vscode/
+
+############################
+# OS files
+############################
+.DS_Store
+Thumbs.db
+
+############################
+# Environment / Secrets
+############################
+.env
+*.env
+
+############################
+# Spring profiles — local only
+############################
+src/main/resources/application-local.properties
+src/main/resources/application.properties
+src/main/resources/application-prod.properties
+
+############################
+# External config folder (if contains secrets)
+############################
+config/cc_recipients.txt
+config/recipients.txt
+config/recipients_cc.txt
+############################
+# Archives / dumps
+############################
+*.zip
+*.tar
+*.gz
+*.rar
+
+############################
+# Temp files
+############################
+*.tmp
+*.swp

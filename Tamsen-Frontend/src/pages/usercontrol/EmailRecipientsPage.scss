@@ -1,0 +1,95 @@
+.email-management-page {
+  color: var(--bs-body-color);
+}
+
+.email-page-header {
+  align-items: center !important;
+  gap: 1rem;
+}
+
+.email-page-header h1 {
+  letter-spacing: -0.02em;
+}
+
+.email-metrics-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 1rem !important;
+}
+
+.email-metric-card {
+  background: var(--bs-body-bg) !important;
+  border: 1px solid var(--bs-border-color) !important;
+  border-radius: var(--bs-border-radius-lg) !important;
+  box-shadow: var(--bs-box-shadow-sm) !important;
+  min-height: 112px;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.email-metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--bs-box-shadow) !important;
+}
+
+.email-tabs-shell {
+  background: var(--bs-body-bg) !important;
+  border: 1px solid var(--bs-border-color) !important;
+  border-radius: var(--bs-border-radius-lg) !important;
+  box-shadow: var(--bs-box-shadow-sm) !important;
+}
+
+.email-tabs-nav {
+  background: var(--bs-tertiary-bg) !important;
+  border-bottom-color: var(--bs-border-color) !important;
+}
+
+.email-management-page .form-control:focus,
+.email-management-page select:focus {
+  border-color: var(--bs-primary) !important;
+  box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb), 0.2) !important;
+}
+
+@media (max-width: 767.98px) {
+  .email-metrics-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.email-management-page select,
+.email-management-page input[type="email"] {
+  color: var(--bs-body-color) !important;
+  background-color: var(--bs-body-bg) !important;
+  border-color: var(--bs-border-color) !important;
+}
+
+.email-management-page table {
+  color: var(--bs-body-color) !important;
+  border-color: var(--bs-border-color) !important;
+}
+
+.email-management-page th {
+  color: var(--bs-secondary-color) !important;
+  background-color: var(--bs-tertiary-bg) !important;
+  border-color: var(--bs-border-color) !important;
+}
+
+.email-management-page td {
+  color: var(--bs-body-color) !important;
+  border-color: var(--bs-border-color) !important;
+}
+
+.email-management-page hr {
+  border-color: var(--bs-border-color) !important;
+}
+
+.email-management-page [style*="background: #fff"],
+.email-management-page [style*="background: rgb(255, 255, 255)"],
+.email-management-page [style*="background: #f8fafc"],
+.email-management-page [style*="background: #f3f4f6"] {
+  background: var(--bs-body-bg) !important;
+}
+
+.email-management-page [style*="border: 1px solid #"],
+.email-management-page [style*="borderBottom: 1px solid #"] {
+  border-color: var(--bs-border-color) !important;
+}

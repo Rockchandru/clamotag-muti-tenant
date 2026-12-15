@@ -1,0 +1,207 @@
+@use '../../../assets/scss/variables' as *;
+
+.login-page {
+	overflow: hidden;
+
+	.login-panel {
+		background: $white;
+		padding: 20px 24px;
+		overflow-y: auto;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+
+		&::-webkit-scrollbar {
+			display: none;
+		}
+	}
+
+	.login-card {
+		width: 100%;
+		max-width: 470px;
+		margin: auto;
+		color: $heading-color;
+	}
+
+	.login-logo {
+		width: 176px;
+		margin-right: auto;
+		margin-left: auto;
+		margin-bottom: 18px;
+	}
+
+	h1 {
+		margin: 0 0 8px;
+		font-size: clamp(28px, 3vw, 36px);
+		font-weight: 700;
+		letter-spacing: -0.7px;
+		color: $heading-color;
+	}
+
+	.login-subtitle {
+		margin: 0 0 28px;
+		font-size: 15px;
+		color: $gray-500;
+	}
+
+	.login-type-switch {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 5px;
+		padding: 5px;
+		margin-bottom: 10px;
+		border-radius: 14px;
+		background: $gray-100;
+
+		button {
+			min-height: 44px;
+			border: 0;
+			border-radius: 10px;
+			background: transparent;
+			color: $gray-600;
+			font-size: 14px;
+			font-weight: 600;
+			transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+
+			&.active {
+				background: $white;
+				box-shadow: 0 2px 8px rgba(20, 33, 61, 0.11);
+				color: $primary;
+			}
+
+			&:focus-visible { outline: 3px solid rgba(43, 119, 201, 0.2); }
+		}
+	}
+
+	.login-info {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 46px;
+		padding: 0px 14px;
+		margin-bottom: 22px;
+		border: 1px solid $info-transparent;
+		border-radius: 12px;
+		background: $info-transparent;
+		color: $info;
+		font-size: 13px;
+
+		i { font-size: 18px; color: $info; }
+	}
+
+	.login-field {
+		margin-bottom: 18px;
+
+		label {
+			display: block;
+			margin-bottom: 8px;
+			font-size: 14px;
+			font-weight: 600;
+			color: $gray-800;
+
+			span { color: $danger; }
+		}
+	}
+
+	.login-input-wrap {
+		display: flex;
+		align-items: center;
+		height: 52px;
+		border: 1px solid $border-color;
+		border-radius: 12px;
+		background: $white;
+		transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+
+		&:focus-within {
+			border-color: $primary;
+			background: $white;
+			box-shadow: 0 0 0 4px rgba(43, 119, 201, 0.1);
+		}
+
+		&.has-error { border-color: $danger; }
+		> i { flex: 0 0 auto; margin-left: 15px; color: $gray-500; font-size: 19px; }
+
+		input {
+			min-width: 0;
+			width: 100%;
+			height: 100%;
+			padding: 0 13px;
+			border: 0;
+			outline: 0;
+			background: transparent;
+			color: $dark;
+			font-size: 14px;
+
+			&::placeholder { color: $gray-400; }
+		}
+	}
+
+	.password-toggle {
+		display: grid;
+		place-items: center;
+		align-self: stretch;
+		width: 48px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: $gray-500;
+		font-size: 19px;
+	}
+
+	.field-help, .field-error { display: block; margin: 7px 2px 0; font-size: 12px; }
+	.field-help { color: $gray-500; }
+	.field-error { color: $danger; }
+
+	.forgot-password {
+		margin: -2px 0 22px;
+		text-align: right;
+
+		a { color: $primary; font-size: 13px; font-weight: 600; text-decoration: none; }
+		a:hover { text-decoration: underline; }
+	}
+
+	.login-submit {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 9px;
+		width: 100%;
+		height: 54px;
+		border: 0;
+		border-radius: 12px;
+		background: #102d50;
+		box-shadow: 0 6px 15px rgba(16, 45, 80, 0.16);
+		color: #fff;
+		font-size: 15px;
+		font-weight: 600;
+		transition: background-color 0.2s ease, transform 0.2s ease;
+
+		&:hover:not(:disabled) { background: #173e6d; transform: translateY(-1px); }
+		&:focus-visible { outline: 3px solid rgba(43, 119, 201, 0.3); outline-offset: 2px; }
+		&:disabled { cursor: not-allowed; opacity: 0.7; }
+	}
+
+	.login-support {
+		margin: 24px 0 0;
+		text-align: center;
+		color: $gray-500;
+		font-size: 14px;
+
+		a { margin-left: 5px; color: $primary; font-weight: 600; text-decoration: none; }
+		a:hover { text-decoration: underline; }
+	}
+
+	@media (max-height: 760px) and (min-width: 992px) {
+		.login-panel { align-items: flex-start !important; }
+		.login-logo { margin-bottom: 24px; }
+	}
+
+	@media (max-width: 991.98px) {
+		.login-panel { min-height: 100vh; height: auto !important; padding: 32px 20px; }
+	}
+
+	@media (max-width: 575.98px) {
+		.login-panel { padding: 28px 18px; }
+		.login-logo { width: 152px; margin-bottom: 30px; }
+		.login-type-switch button { min-height: 42px; font-size: 13px; }
+	}
+}

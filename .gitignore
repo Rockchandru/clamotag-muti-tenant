@@ -1,0 +1,30 @@
+# IntelliJ / IDE
+.idea/
+
+# Playwright temp
+.playwright-mcp/
+.tmp-*
+
+# Java compiled files
+*.class
+
+# Node
+node_modules/
+dist/
+build/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+
+credentials.md
+report.md

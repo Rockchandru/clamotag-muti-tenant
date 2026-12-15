@@ -1,0 +1,9 @@
+.cursor-pointer {
+	cursor: pointer;
+}
+
+.form-builder-text {
+  overflow-wrap: break-word;
+  word-break: break-word;
+  white-space: pre-wrap;
+}

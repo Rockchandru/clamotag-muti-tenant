@@ -1,0 +1,11 @@
+Steps to Follow
+================
+After fetch file from bitbucket
+Create config folder under project
+place recipients files
+Under Resources folder paste application.properties, application-local.properties, application-prod.properties
+Run -> Edit Configurations -> Modify Options -> Add VM Options
+In VM Options paste -Dspring.profiles.active=local
+Save and run it will activate local profile and run in local
+
+for DB Collect sql file and import it in local

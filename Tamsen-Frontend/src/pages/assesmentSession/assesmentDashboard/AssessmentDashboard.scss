@@ -1,0 +1,61 @@
+.assessment-dashboard-page {
+  --assessment-card-radius: var(--bs-border-radius-lg);
+  color: var(--bs-body-color);
+}
+
+.assessment-dashboard-page .card {
+  border-color: var(--bs-border-color) !important;
+  border-radius: var(--assessment-card-radius) !important;
+  background-color: var(--bs-body-bg);
+}
+
+.assessment-dashboard-page .card-header {
+  border-bottom-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+.assessment-dashboard-page .assessment-dashboard-hero {
+  box-shadow: var(--bs-box-shadow-sm);
+}
+
+.assessment-dashboard-page .assessment-dashboard-hero .breadcrumb-item a,
+.assessment-dashboard-page .assessment-dashboard-hero .breadcrumb-item.active {
+  color: rgba(var(--bs-white-rgb), 0.78) !important;
+}
+
+.assessment-dashboard-page .form-control,
+.assessment-dashboard-page .form-select {
+  color: var(--bs-body-color);
+  background-color: var(--bs-body-bg);
+  border-color: var(--bs-border-color);
+}
+
+.assessment-dashboard-page .form-control:focus,
+.assessment-dashboard-page .form-select:focus {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb), 0.2);
+}
+
+.assessment-dashboard-page .table {
+  --bs-table-color: var(--bs-body-color);
+  --bs-table-bg: transparent;
+  --bs-table-border-color: var(--bs-border-color);
+}
+
+.assessment-dashboard-page .badge {
+  letter-spacing: 0.02em;
+}
+
+.assessment-dashboard-page .assessment-dashboard-hero .btn-light {
+  color: var(--bs-primary-text-emphasis);
+}
+
+@media (max-width: 767.98px) {
+  .assessment-dashboard-page .content {
+    padding-inline: 0.75rem;
+  }
+
+  .assessment-dashboard-page .assessment-dashboard-hero {
+    padding: 1.25rem !important;
+  }
+}
