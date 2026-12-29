@@ -9,6 +9,14 @@
 - Follow-up: secure repository/artifact handling with owner privately; confirm browser access, compare local schema/config, baseline compile + build once under safe isolation; proceed with new module requirement and design. Do not repeat prior inventory unless changed.
 - This initial setup does not certify application security or production readiness.
 
+## 2026-12-29 — extended static source audit (report-management)
+- Current owner-selected workstream: feature/report-management; dev and remote report branch matched edb99156b9655c77d904f9392437be738ee14c04 at source audit. Remote agent writes remain dev only.
+- Verified full tracked application Java and TS/TSX retrieval, plus tests/config/context (697 files, all blob SHAs matched); static package, dependency, route, entity and query-reference inventory; focused business rules and API/export/persistence/authorization review. SQL schema 52 tables reconciled. 9 report page files, 8 wired routes. Source discovery and reusable static context complete; not a line-by-line manual review or runtime certification.
+- Added APPLICATION_AUDIT.md, REPORT_MANAGEMENT.md, DB_SOURCE_MAP.md, VERIFICATION_PLAN.md and refreshed AGENTS.md/BASELINE.md/DATABASE_SCHEMA.md. No application/backend/frontend/database/Assessment implementation or test change.
+- Findings to resolve only with approved scope: raw/rollup and filter/aggregation/export parity, schema reference reconciliation, date/tenant/cache boundaries, report read-on-demand persistence, dormant designation/offline functionality, CI/release gates. No code fixes authorized by audit.
+- Testing not run. Live DB comparison, actual runtime configuration, baseline compile/build, isolated tests and local browser verification remain pending. No secret stored, no mail sent, no migration.
+- Next: user provides new report concept; design and acceptance criteria approval before code changes. Sync docs from dev into report branch by owner after documentation commit. Verify latest branch when coding begins.
+
 ## Entry template for each task
 - Date / task / approved requirement and acceptance criteria:
 - Branch / base and HEAD:

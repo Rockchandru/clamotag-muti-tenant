@@ -1,6 +1,6 @@
 # Database schema reference (sanitized)
 
-Source: owner-supplied rfid.sql, phpMyAdmin export, MariaDB 10.4.32, XAMPP. 52 tables; schema-only (no INSERT statements). Source file analyzed locally, not copied to this public repository. This is a schema snapshot, not live data, query plans or a migration. Do not store credentials, data or customer identifiers.
+Source: owner-supplied rfid.sql, phpMyAdmin export, MariaDB 10.4.32, XAMPP. 52 tables; schema-only (no INSERT statements). Source file analyzed locally, not copied to this public repository. This is a schema snapshot, not live data, query plans or a migration. See DB_SOURCE_MAP.md for full entity mapping, rollup grain and schema reconciliation; confirmed static source vs snapshot discrepancies are pending live verification. Do not store credentials, data or customer identifiers.
 
 ## Complete table inventory (52)
 
