@@ -61,3 +61,7 @@
 
 ## 2026-12-30 — Batch 02C backend verification
 - Owner console for 4bd4145eb3771748c8cbc951cc1ae8d72997d691: 11/11 targeted tests PASS, BUILD SUCCESS 28.139 s, finished at 14:33:43 IST; Java 21 local-profile application started at port 8888 in 8.621 s. Existing schedulers wrote rollups on startup. Connection schema, frontend build, metadata preflight and isolated runtime still pending; no repeat backend tests needed for unchanged code. Nonfatal existing scheduler warnings noted without touching Email/Assessment. No customer identifiers/credentials persisted, no new source or migration execution in this checkpoint.
+
+## 2026-12-30 — Frontend build verified; production DB change manifest
+- Owner reported frontend bundle built in 14.87 s and Vite v7.2.2 started in 326 ms. Report UI source build verification complete; no repeat of backend/unchanged frontend build required. Owner identified isolated schema as test; actual schema/table coverage and active backend connection pending. Local browser extension unavailable; owner to run metadata-only preflight.
+- Owner requested minimum schema changes and a precise production migration list. Added .agent/PRODUCTION_DB_CHANGE_MANIFEST.md with candidate one new table, existing masters reused, no existing DDL alteration, possible scoped configuration data effects, approval/order/backup/rollback and release gates. Updated AGENTS report workflow to keep manifest current. No migrations or data repair executed; no protected paths modified.

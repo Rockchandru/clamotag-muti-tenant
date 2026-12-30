@@ -32,6 +32,10 @@ Repository: Rockchandru/clamotag-muti-tenant. Windows workspace: D:\Final Restru
 7. Browser tests: use connected local Browser plugin against localhost:5173 after confirming local accessibility. Test master-admin login without client code, tenant login with a supplied client code, scope switching and module authorization using designated test accounts. Never save/display passwords; do not use real production data, create assessment records or send email. Record observations, not credentials. If inaccessible, report blocked and ask owner to enable connected local browser or run locally.
 8. Deployment: staging validation and owner release approval precede production; verify environment separation, backup/rollback, migrations, startup/health and monitoring. No deployment in this setup task.
 
+## Report database release manifest
+
+- Maintain `.agent/PRODUCTION_DB_CHANGE_MANIFEST.md` for every approved report change affecting database schema, indexes, configuration data, backfill/reconciliation or deployment. Prefer existing table/index reuse; justify and obtain approval for each new table or schema change. Before promotion, reconcile the final target release SHA with tested SQL, exact production change list, isolation, backup/restore, rollback and owner approval. No automatic production changes.
+
 ## Current focus
 
 Report Management is the active module (`feature/report-management`); Report V2 requirements and Master Admin global performance direction are approved; implementation status and remaining verification gates are in .agent/REPORT_IMPLEMENTATION_STATUS.md. Device and Email feature branches remain separate. Keep the Assessment System intact. Current baseline and limitations are recorded under `.agent/`.
