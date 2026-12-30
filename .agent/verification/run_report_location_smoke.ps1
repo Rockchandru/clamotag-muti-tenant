@@ -1,6 +1,7 @@
 # Runs local Playwright UI smoke. Prompted credentials remain in process memory only.
 # Owner must have started the local backend and Vite on isolated, restorable rfid.
-param([switch]$OfflineOnly)
+param([switch]$OfflineOnly, [switch]$NightOnly)
+if ($OfflineOnly -and $NightOnly) { throw "Select only one focused test mode." }
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $pw = Join-Path $env:TEMP "clamotag-playwright"
@@ -10,7 +11,7 @@ if (-not (Test-Path "$pw\node_modules\playwright\package.json")) {
 $envKeys = @("CLAMOTAG_MASTER_USER","CLAMOTAG_MASTER_PASSWORD","CLAMOTAG_TENANT_USER","CLAMOTAG_TENANT_PASSWORD",
     "CLAMOTAG_TEST_CLIENT_CODE","CLAMOTAG_TEST_URL","CLAMOTAG_ISOLATED_DB","CLAMOTAG_HEADED",
     "CLAMOTAG_MAPPING_CONFIRMED","CLAMOTAG_MAPPING_LOCATION","CLAMOTAG_MAPPING_COMPANY",
-    "CLAMOTAG_MAPPING_BRANCH","CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE","CLAMOTAG_OFFLINE_ONLY","CLAMOTAG_DIAGNOSTIC_LOCATION","NODE_PATH")
+    "CLAMOTAG_MAPPING_BRANCH","CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE","CLAMOTAG_OFFLINE_ONLY","CLAMOTAG_NIGHT_ONLY","CLAMOTAG_DIAGNOSTIC_LOCATION","NODE_PATH")
 $old = @{}
 foreach ($key in $envKeys) { $old[$key] = [Environment]::GetEnvironmentVariable($key, "Process") }
 try {
@@ -36,9 +37,11 @@ try {
     foreach ($key in @("CLAMOTAG_MAPPING_LOCATION","CLAMOTAG_MAPPING_COMPANY","CLAMOTAG_MAPPING_BRANCH",
         "CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE")) { [Environment]::SetEnvironmentVariable($key, $null, "Process") }
     $env:CLAMOTAG_OFFLINE_ONLY = "NO"
+    $env:CLAMOTAG_NIGHT_ONLY = "NO"
     $env:CLAMOTAG_DIAGNOSTIC_LOCATION = ""
-    if ($OfflineOnly) {
-        $env:CLAMOTAG_OFFLINE_ONLY = "YES"
+    if ($OfflineOnly -or $NightOnly) {
+        if ($OfflineOnly) { $env:CLAMOTAG_OFFLINE_ONLY = "YES" }
+        if ($NightOnly) { $env:CLAMOTAG_NIGHT_ONLY = "YES" }
         $env:CLAMOTAG_DIAGNOSTIC_LOCATION = (Read-Host "Exact existing verified source location (read-only)").Trim()
         if (-not $env:CLAMOTAG_DIAGNOSTIC_LOCATION) { throw "Verified location required" }
     } elseif ((Read-Host "Already KNOW the actual owner of one existing RFID source and earliest verified date? Type YES to test saving it, or Enter for read-only smoke") -ceq "YES") {

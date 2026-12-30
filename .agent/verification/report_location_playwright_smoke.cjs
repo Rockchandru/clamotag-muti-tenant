@@ -179,7 +179,7 @@ async function verifyExports(page, spec, expectedTotal) {
   }
 }
 function selectDiagnosticLocation(rows) {
-  const wanted = env.CLAMOTAG_OFFLINE_ONLY === "YES" ? env.CLAMOTAG_DIAGNOSTIC_LOCATION : "";
+  const wanted = (env.CLAMOTAG_OFFLINE_ONLY === "YES" || env.CLAMOTAG_NIGHT_ONLY === "YES") ? env.CLAMOTAG_DIAGNOSTIC_LOCATION : "";
   if (wanted) {
     const matches = rows.filter(r => r.label === wanted);
     ensure(matches.length === 1, "Verified location not uniquely offered on the first date-scoped choices page; no report query sent");
@@ -197,7 +197,8 @@ async function testReport(page, tenantId, master, spec, selected) {
   ensure(await selector.count() === 0, "Report must reuse dashboard/session scope without a tenant selector");
   ensure(await page.locator("#" + spec.prefix + "-company, #" + spec.prefix + "-branch").count() === 0, "Unexpected report hierarchy filters");
   const from = page.locator("#" + spec.prefix + "-from");
-  const to = page.locator("#" + spec.prefix + "-to");
+  const isNight = spec.prefix === "night";
+  const to = isNight ? from : page.locator("#" + spec.prefix + "-to");
   const date = env.CLAMOTAG_REPORT_DATE || (selected?.verifiedFrom > yesterdayIST() ? selected.verifiedFrom : yesterdayIST());
   // A partial-history date cannot be tested as authorized. Choose a verified date.
   if (selected) ensure(date >= selected.verifiedFrom, "Report date is before verified history; choose an authorized date");
@@ -206,7 +207,7 @@ async function testReport(page, tenantId, master, spec, selected) {
   if (datesChanged) {
     const [dateResponse] = await Promise.all([
       waitApi(page, "report-location-scope/locations", "GET", u => u.searchParams.get("businessDate") === date),
-      (async () => { await from.fill(date); await to.fill(date); })(),
+      (async () => { await from.fill(date); if (!isNight) await to.fill(date); })(),
     ]);
     const choices = await body(dateResponse, "Date-scoped location choices");
     if (!selectedFilter) selectedFilter = selectDiagnosticLocation(choices.rows);
@@ -214,7 +215,10 @@ async function testReport(page, tenantId, master, spec, selected) {
     selectedFilter = selectDiagnosticLocation(options.rows);
   }
   const loc = page.locator("#" + spec.prefix + "-location");
-  if (selectedFilter) {
+  if (selectedFilter && isNight) {
+    await loc.selectOption(String(selectedFilter.id), { timeout });
+    console.log("PASS Night verified location selection");
+  } else if (selectedFilter) {
     // Selecting the exact location verifies it is offered by the real scoped API.
     const [towerResponse] = await Promise.all([
       waitApi(page, "report-location-scope/locations/" + selectedFilter.id + "/towers"),
@@ -268,7 +272,7 @@ async function testReport(page, tenantId, master, spec, selected) {
     }
     const actual = new URL(request.url());
     const tenantMatches = actual.searchParams.get("tenantId") === String(tenantId);
-    const dateMatches = actual.searchParams.get("fromDate") === date && actual.searchParams.get("toDate") === date;
+    const dateMatches = isNight ? actual.searchParams.get("nightDate") === date : actual.searchParams.get("fromDate") === date && actual.searchParams.get("toDate") === date;
     const locationMatches = !selectedFilter || actual.searchParams.get("locationId") === String(selectedFilter.id);
     console.log("Report GET dispatched after", Date.now() - start, "ms; tenant/date/location match:", tenantMatches, dateMatches, locationMatches);
     ensure(tenantMatches && dateMatches && locationMatches, "Report request scope/filter parameters do not match the selected values");
@@ -287,10 +291,17 @@ async function testReport(page, tenantId, master, spec, selected) {
   ensure(Array.isArray(result.rows) && Number.isFinite(result.total) && result.rows.length <= 25
     && result.total >= result.rows.length && Number(result.page) === 0, "Invalid report page/count");
   if (selectedFilter) ensure(result.rows.every(r => r.location === selectedFilter.location), "Report leaked location outside selection");
+  if (isNight) {
+    ensure(result.nightDate === date && typeof result.windowStart === "string" && typeof result.windowEnd === "string"
+      && result.windowStart.startsWith(date) && result.windowEnd > result.windowStart && ["ACTUAL", "ALL"].includes(result.punchBasis), "Night window metadata invalid");
+    ensure(result.rows.every(r => Number.isFinite(r.expectedPunch) && Number.isFinite(r.totalPunch)), "Night punch counts missing");
+    console.log("PASS Night configured window and punch basis", result.punchBasis);
+    if (spec.verifyScope) await spec.verifyScope(response);
+  }
   console.log("PASS", master ? "Master" : "Tenant", spec.name, "DB page", result.rows.length, "total", result.total);
   if (!master && result.total > 25) {
     stage = spec.name + " second DB page";
-    const tableCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: spec.prefix === "offline" ? "Offline rooms" : "Designation room visits", exact: true }) }).last();
+    const tableCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: spec.prefix === "offline" ? "Offline rooms" : isNight ? "Night staff visits" : "Designation room visits", exact: true }) }).last();
     const [nextResponse] = await Promise.all([
       waitApi(page, spec.api, "GET", u => u.searchParams.get("page") === "1", 120000),
       tableCard.locator("button").filter({ hasText: /^\s*Next\s*$/ }).click(),
@@ -342,6 +353,39 @@ async function main() {
       { name: "Offline Room Report", route: "/rfid-report/offline-devices", api: "report-offline-rooms", prefix: "offline" }, null);
     await mc.close();
     console.log("PASS: focused Master offline report read; no mapping, tenant login or export checks performed.");
+    return;
+  }
+  if (env.CLAMOTAG_NIGHT_ONLY === "YES") {
+    ensure(env.CLAMOTAG_DIAGNOSTIC_LOCATION, "Night test requires an existing verified source location");
+    const spec = { name: "Night Report", route: "/rfid-report/night", api: "report-night", prefix: "night" };
+    stage = "Master Night Report";
+    const masterTotal = await testReport(master, tenantId, true, spec, null);
+    await mc.close();
+    const tc = await browser.newContext();
+    const tenant = await tc.newPage();
+    stage = "Tenant login/default dashboard";
+    await login(tenant, false);
+    const anotherId = [...tenants.values()].find(id => id !== tenantId);
+    stage = "Tenant Night Report";
+    const tenantTotal = await testReport(tenant, tenantId, false, { ...spec, verifyScope: async response => {
+      if (!anotherId) { console.log("SKIP cross-tenant Night denial: no alternate tenant"); return; }
+      stage = "Night cross-tenant denial";
+      const source = new URL(response.url());
+      ensure(isLocal(source), "Unexpected API origin");
+      source.searchParams.set("tenantId", anotherId);
+      const headers = {};
+      for (const key of ["authorization", "x-client-code", "accept"]) {
+        const value = await response.request().headerValue(key);
+        if (value) headers[key] = value;
+      }
+      const forbidden = await tc.request.get(source.href, { headers, maxRedirects: 0, timeout });
+      ensure([400,403,404].includes(forbidden.status()), "Cross-tenant Night request was not denied");
+      console.log("PASS Night tenant cross-tenant denial", forbidden.status());
+    } }, null);
+    ensure(masterTotal === tenantTotal, "Master and Tenant Night count mismatch; check data freshness and scope");
+    await tc.close();
+    console.log("PASS Master/Tenant Night counts match; other report/config tests skipped");
+    if (tenantTotal === 0) console.log("NOTICE empty night; nonempty calculated rows and export parity not verified.");
     return;
   }
   stage = "Master configuration";

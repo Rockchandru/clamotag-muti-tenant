@@ -9,6 +9,7 @@ import ActiveUnitsPage from "../pages/rfid-report/report model/ActiveUnitsPage";
 import ReportLocationConfigPage from "../pages/rfid-report/report model/ReportLocationConfigPage";
 import OfflineRoomReportPage from "../pages/rfid-report/report model/OfflineRoomReportPage";
 import DesignationRoomScopedPage from "../pages/rfid-report/report model/DesignationRoomScopedPage";
+import NightReportScopedPage from "../pages/rfid-report/report model/NightReportScopedPage";
 import EmployeeReportPage from "../pages/rfid-report/report model/EmployeeReportPage";
 import NonPunchingReportPage from "../pages/rfid-report/report model/NonPunchingReportPage";
 import RoomReportPage from "../pages/rfid-report/report model/RoomReportpage";
@@ -1761,6 +1762,18 @@ export const publicRoutes = [
 		),
 
 		meta_title: "Non-Punching Report",
+	},
+	{
+		id: "night-report",
+		path: all_routes.nightReport,
+		element: (
+			<RequireModuleAccess module={MODULE.REPORTS}>
+				<Suspense fallback={suspenseFallback}>
+					<NightReportScopedPage />
+				</Suspense>
+			</RequireModuleAccess>
+		),
+		meta_title: "Night Report",
 	},
 	{
 		id: "designation-room-report",

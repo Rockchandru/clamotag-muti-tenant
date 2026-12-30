@@ -1,0 +1,310 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import baseApi from "../../../components/common-api/apiClient";
+import CommonFooter from "../../../components/common-footer/commonFooter";
+import { Link } from "react-router-dom";
+import { useAdministrativeTenantScope } from "../../../core/rbac/AdministrativeTenantScope";
+import { getEffectiveClientCode, getStoredAuth } from "../../../core/auth/authStorage";
+import { useAppSelector } from "../../../core/redux/store";
+
+const REPORT = "/report-night";
+const OPTIONS = "/report-location-scope";
+const CHOICE_SIZE = 100;
+const MAX_EXPORT = 5000;
+type Format = "pdf" | "xlsx" | "csv";
+type Choice = { id: number; label: string };
+type Page<T> = { rows: T[]; total: number; page: number; size: number };
+type Room = {
+  locationId: number; location: string; designation: string; employeeId: string; employeeName: string;
+  roomNumber: string; totalPunch: number; expectedPunch: number;
+};
+type Result = {
+  rows: Room[]; total: number; page: number; size: number;
+  nightDate: string; windowStart: string; windowEnd: string; timeZone: string; punchBasis: string;
+};
+type Filters = {
+  nightDate: string;
+  location: Choice | null; employeeSearch: string; designationSearch: string;
+};
+type Scope = { tenantId: number; clientCode: string; actorKey: string; username: string };
+
+function todayIST() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  return ["year", "month", "day"].map(type => parts.find(part => part.type === type)?.value ?? "").join("-");
+}
+
+function yesterdayIST() {
+  const date = new Date(todayIST() + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function initialFilters(): Filters {
+  const date = yesterdayIST();
+  return { nightDate: date, location: null, employeeSearch: "", designationSearch: "" };
+}
+
+function validDate(date: string) {
+  return !!date && date <= todayIST() && Number.isFinite(Date.parse(date + "T00:00:00Z"));
+}
+
+function params(scope: Scope, filters: Filters) {
+  return {
+    tenantId: scope.tenantId,
+    locationId: filters.location?.id,
+    nightDate: filters.nightDate, employeeSearch: filters.employeeSearch.trim(), designationSearch: filters.designationSearch.trim(),
+  };
+}
+
+function keyFor(scope: Scope) {
+  return ["night-report", scope.actorKey, scope.tenantId, scope.clientCode] as const;
+}
+
+async function message(error: unknown, fallback: string) {
+  const value = error as { response?: { data?: unknown }; message?: string } | null;
+  let data = value?.response?.data;
+  if (data instanceof Blob) {
+    try { data = JSON.parse(await data.text()); } catch { data = undefined; }
+  }
+  const response = data as { message?: string } | null;
+  return response?.message || value?.message || fallback;
+}
+
+function readError(error: unknown) {
+  const value = error as { code?: string; response?: { data?: { message?: string }; status?: number }; message?: string } | null;
+  if (value?.code === "ECONNABORTED" || value?.response?.status === 504) return "Night report query timed out. Select a specific location or employee.";
+  if (value?.response?.status === 503 && value.response.data?.message) return value.response.data.message;
+  if (value?.response?.status === 503) return "RFID location ownership is not configured or the report schema is unavailable. Contact your administrator.";
+  return value?.response?.data?.message || value?.message || "Unable to load report data.";
+}
+
+function ChoicePicker({ scope, label, path, request, value, onChange, enabled = true }: {
+  scope: Scope; label: string; path: string; request: Record<string, unknown>;
+  value: Choice | null; onChange: (choice: Choice | null) => void; enabled?: boolean;
+}) {
+  const [page, setPage] = useState(0);
+  const query = useQuery({
+    queryKey: [...keyFor(scope), "choices", path, request, page],
+    queryFn: async ({ signal }) => (await baseApi.get<Page<Choice>>(path, {
+      params: { ...request, tenantId: scope.tenantId, page, size: CHOICE_SIZE }, signal,
+    })).data,
+    enabled, retry: false, gcTime: 0, refetchOnWindowFocus: false,
+  });
+  const rows = query.data?.rows ?? [];
+  const plural = label.toLowerCase() + "s";
+  return <div className="col-lg-3 col-md-6">
+    <label className="form-label" htmlFor={"night-" + label.toLowerCase()}>{label}</label>
+    <select id={"night-" + label.toLowerCase()} className="form-select" value={value?.id ?? ""}
+      disabled={!enabled || query.isFetching || query.isError}
+      onChange={event => onChange(rows.find(row => String(row.id) === event.target.value)
+        ?? (String(value?.id) === event.target.value ? value : null))}>
+      <option value="">{!enabled ? (label === "Tower" ? "Select a location first" : "All") : "All " + plural}</option>
+      {value && !rows.some(row => row.id === value.id) && <option value={value.id}>{value.label}</option>}
+      {rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+    </select>
+    {enabled && query.isFetching && <small className="text-muted">Loading {plural}…</small>}
+    {enabled && query.isError && <div className="small text-danger mt-1" role="alert">{readError(query.error)} <button type="button" className="btn btn-link btn-sm p-0" onClick={() => void query.refetch()}>Retry</button></div>}
+    {enabled && !query.isError && (query.data?.total ?? 0) > CHOICE_SIZE && <div className="d-flex gap-2 align-items-center mt-1">
+      <button type="button" className="btn btn-sm btn-outline-secondary" disabled={!page || query.isFetching}
+        onClick={() => setPage(page - 1)}>Previous</button>
+      <small className="text-muted">{page * CHOICE_SIZE + 1}–{Math.min((page + 1) * CHOICE_SIZE, query.data?.total ?? 0)}</small>
+      <button type="button" className="btn btn-sm btn-outline-secondary" disabled={query.isFetching || page >= 10000 || (page + 1) * CHOICE_SIZE >= (query.data?.total ?? 0)}
+        onClick={() => setPage(page + 1)}>Next</button>
+    </div>}
+  </div>;
+}
+
+function ScopedNightReport({ scope }: { scope: Scope }) {
+  const [draft, setDraft] = useState<Filters>(initialFilters);
+  const [applied, setApplied] = useState<Filters | null>(null);
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(25);
+  const [run, setRun] = useState(0);
+  const [format, setFormat] = useState<Format>("pdf");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const exportAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => exportAbort.current?.abort(), []);
+
+  const update = (patch: Partial<Filters>) => {
+    exportAbort.current?.abort();
+    exportAbort.current = null;
+    setExporting(false);
+    setExportError("");
+    setDraft(previous => ({ ...previous, ...patch }));
+    setApplied(null);
+    setPage(0);
+  };
+  const datesValid = validDate(draft.nightDate);
+  const locationParams = { businessDate: draft.nightDate, activeOnly: false };
+  const report = useQuery({
+    queryKey: [...keyFor(scope), "rows", applied && params(scope, applied), page, size, run],
+    queryFn: async ({ signal }) => (await baseApi.get<Result>(REPORT, {
+      params: { ...params(scope, applied!), page, size }, signal, timeout: 100_000,
+    })).data,
+    enabled: applied !== null,
+    retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    if (!datesValid) return;
+    setExportError("");
+    setPage(0);
+    setApplied({ ...draft });
+    setRun(value => value + 1);
+  };
+  const download = async () => {
+    if (!applied || !report.data || report.isFetching || report.isError || exporting
+      || report.data.total > MAX_EXPORT) return;
+    const controller = new AbortController();
+    exportAbort.current = controller;
+    setExporting(true);
+    setExportError("");
+    try {
+      const response = await baseApi.get<Blob>(REPORT + "/export", {
+        params: { ...params(scope, applied), format }, responseType: "blob", signal: controller.signal,
+        timeout: 120_000,
+      });
+      // Do not trigger a download if login or master-selected tenant changes mid-request.
+      if (controller.signal.aborted || getEffectiveClientCode() !== scope.clientCode
+        || getStoredAuth()?.username !== scope.username) return;
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `night-report_${applied.nightDate}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const errorText = await message(error, "Unable to export report.");
+        if (!controller.signal.aborted) setExportError(errorText);
+      }
+    } finally {
+      if (exportAbort.current === controller) {
+        exportAbort.current = null;
+        setExporting(false);
+      }
+    }
+  };
+  const total = report.data?.total ?? 0;
+  const hasResults = applied !== null && report.data !== undefined && !report.isError;
+  return <>
+    <div className="card mb-3">
+      <div className="card-body">
+        <form onSubmit={apply}>
+          <div className="row g-3 align-items-end">
+            <div className="col-lg-3 col-md-6">
+              <label className="form-label" htmlFor="night-from">Night start date (IST)</label>
+              <input id="night-from" type="date" className="form-control" required max={todayIST()} value={draft.nightDate}
+                onChange={e => update({ nightDate: e.target.value, location: null })} />
+            </div>
+            <ChoicePicker key={`locations:${draft.nightDate}`}
+              scope={scope} label="Location" path={OPTIONS + "/locations"} request={locationParams} enabled={datesValid}
+              value={draft.location} onChange={location => update({ location })} />
+            <div className="col-lg-3 col-md-6">
+              <label className="form-label" htmlFor="night-employee-search">Employee ID or name</label>
+              <input id="night-employee-search" className="form-control" placeholder="Starts with…" value={draft.employeeSearch}
+                maxLength={100} onChange={e => update({ employeeSearch: e.target.value })} />
+            </div>
+            <div className="col-lg-3 col-md-6">
+              <label className="form-label" htmlFor="night-search">Designation</label>
+              <input id="night-search" className="form-control" placeholder="Starts with…" value={draft.designationSearch}
+                maxLength={100} onChange={e => update({ designationSearch: e.target.value })} />
+            </div>
+            <div className="col-lg-3 col-md-6 d-flex gap-2">
+              <button type="submit" className="btn btn-primary" disabled={!datesValid || exporting || (applied !== null && report.isFetching)}>
+                <i className="ti ti-search me-1" />Apply filters
+              </button>
+              <button type="button" className="btn btn-outline-secondary" onClick={() => update(initialFilters())}>Reset</button>
+            </div>
+          </div>
+          {!datesValid && <div className="text-danger small mt-2" role="alert">Choose a valid night start date, not in the future.</div>}
+        </form>
+      </div>
+    </div>
+
+    <div className="card">
+      <div className="card-header d-flex flex-wrap align-items-center gap-2 justify-content-between">
+        <div>
+          <h5 className="mb-1">Night staff visits</h5>
+          {report.data && hasResults && <small className="text-muted">{report.data.windowStart.replace("T", " ")} to {report.data.windowEnd.replace("T", " ")} (IST) · {report.data.punchBasis}</small>}
+        </div>
+        <div className="d-flex flex-wrap gap-2 align-items-center">
+          <label className="visually-hidden" htmlFor="night-format">Export format</label>
+          <select id="night-format" className="form-select form-select-sm" style={{ width: 105 }}
+            value={format} disabled={exporting} onChange={e => setFormat(e.target.value as Format)}>
+            <option value="pdf">PDF</option><option value="xlsx">Excel</option><option value="csv">CSV</option>
+          </select>
+          <button className="btn btn-sm btn-outline-primary" type="button" disabled={!hasResults || total > MAX_EXPORT || report.isFetching || exporting}
+            onClick={() => void download()}><i className="ti ti-download me-1" />{exporting ? "Exporting..." : "Export all"}</button>
+        </div>
+      </div>
+      <div className="card-body">
+        {exportError && <div className="alert alert-danger" role="alert">{exportError}</div>}
+        {hasResults && total > MAX_EXPORT && <div className="alert alert-warning">Export is limited to {MAX_EXPORT.toLocaleString("en-IN")} rows. Narrow the filters to export all matching rows.</div>}
+        {!applied ? <div className="text-muted py-4 text-center">Choose filters and apply them to load the report.</div>
+          : report.isFetching ? <div className="py-4 text-center" role="status"><span className="spinner-border spinner-border-sm me-2" />Loading report...</div>
+          : report.isError ? <div className="alert alert-danger" role="alert">{readError(report.error)} <button type="button" className="btn btn-sm btn-outline-secondary ms-2" onClick={() => void report.refetch()}>Retry</button></div>
+          : hasResults ? <>
+            <div className="table-responsive">
+              <table className="table table-hover align-middle mb-0">
+                <thead className="table-light"><tr>
+                  {["Location", "Employee ID", "Employee Name", "Designation", "Room Numbers", "Expected Punch", "Total Punch"].map(label => <th key={label}>{label}</th>)}
+                </tr></thead>
+                <tbody>
+                  {(report.data?.rows ?? []).map((room, index) => <tr key={page * size + index}>
+                    <td>{room.location}</td><td>{room.employeeId}</td><td className="fw-medium">{room.employeeName}</td>
+                    <td>{room.designation}</td><td style={{ whiteSpace: "pre-line" }}>{room.roomNumber}</td>
+                    <td>{room.expectedPunch}</td><td>{room.totalPunch}</td>
+                  </tr>)}
+                  {!report.data?.rows.length && <tr><td colSpan={7} className="text-center text-muted py-4">
+                    {total === 0 ? "No matching staff visits with verified ownership for the selected night." : "No records on this page."}
+                  </td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+              <div className="d-flex align-items-center gap-2">
+                <label className="small" htmlFor="night-page-size">Rows per page</label>
+                <select id="night-page-size" className="form-select form-select-sm" style={{ width: 80 }} value={size}
+                  onChange={e => { setSize(Number(e.target.value)); setPage(0); }}>
+                  {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <small className="text-muted">{total === 0 || page * size >= total ? "0 records" : `${page * size + 1}–${Math.min((page + 1) * size, total)} of ${total}`}</small>
+              </div>
+              <div className="btn-group">
+                <button type="button" className="btn btn-sm btn-outline-secondary" disabled={page === 0 || report.isFetching}
+                  onClick={() => setPage(page - 1)}>Previous</button>
+                <button type="button" className="btn btn-sm btn-outline-secondary" disabled={(page + 1) * size >= total || page >= 10000 || report.isFetching}
+                  onClick={() => setPage(page + 1)}>Next</button>
+              </div>
+            </div>
+          </> : null}
+      </div>
+      <div className="card-footer small text-muted">Uses the configured night window, punch basis and designation intervals. Only locations verified for the full night are included.</div>
+    </div>
+  </>;
+}
+
+export default function NightReportScopedPage() {
+  const user = useAppSelector(state => state.auth.user);
+  const { isMasterAdmin, tenantId, clientCode } = useAdministrativeTenantScope();
+  const actorKey = JSON.stringify([user?.username, user?.userType, user?.selectedRoleId, user?.companyId, user?.branchId]);
+  return <div className="page-wrapper" id="main-content">
+    <div className="content">
+      <div className="mb-3">
+        <h2 className="mb-1">Night Report</h2>
+        <p className="text-muted mb-0">Review overnight staff visits and expected versus total punches.</p>
+      </div>
+      {user && tenantId && clientCode ? <ScopedNightReport key={actorKey + ":" + tenantId + ":" + clientCode}
+        scope={{ tenantId, clientCode, actorKey, username: user.username }} />
+        : <div className="alert alert-info">{isMasterAdmin ? <>Select a tenant on the <Link to="/index">Dashboard</Link> first.</> : "Tenant session context is missing. Please log in again."}</div>}
+    </div>
+    <CommonFooter />
+  </div>;
+}

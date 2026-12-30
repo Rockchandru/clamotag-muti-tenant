@@ -408,6 +408,7 @@ export const SidebarData: SidebarSection[] = [
           { label: "Timing Report", link: all_routes.timingReport },
           { label: "Non-Punching Report", link: all_routes.nonPunchingReport },
           { label: "Designation Room Report", link: all_routes.designationRoomReport },
+          { label: "Night Report", link: all_routes.nightReport },
           { label: "Offline Room Report", link: all_routes.offlineDeviceReport },
           { label: "Active Units Report", link: all_routes.activeUnitsReport },
           { label: "RFID Location Configuration", link: all_routes.reportLocationConfig },
