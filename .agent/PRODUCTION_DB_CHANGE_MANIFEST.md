@@ -2,7 +2,7 @@
 
 Owner instruction (2026-12-30 IST): prefer reuse of existing database tables and indexes; keep a release-specific account of every new table, existing table structure/index change, data migration/configuration effect, execution order, backup, validation, rollback, and required production approvals. Maintain this manifest with every subsequent report batch. Do not treat an empty list as permission to create speculative tables.
 
-**Current status: review-only.** Production database: `rfid` (owner reported). Isolated local schema: `test` (owner reported; table coverage, actual connection and isolation still unverified). This is not a migration authorization or a deployment checklist sign-off.
+**Current status: review-only.** Production database: `rfid` (owner reported). Isolated local schema: `rfid` on the owner's XAMPP workstation (owner explicitly confirmed local isolated development copy and backup ready, local migration/testing authorized; current schema metadata and datasource pending). Production `rfid` is a different environment. Earlier `test` schema setup abandoned; do not overwrite it. This is not production migration authorization or deployment sign-off.
 
 ## 1. Schema delta as of report feature 4bd4145
 
@@ -35,7 +35,7 @@ New ownership rows must be entered by an authorized operator with verified exact
 
 ## 3. Isolated test and release gates
 
-1. Confirm `test` is a genuine isolated full/sanitized copy or equivalent test fixture, not the empty default schema or a shared/mirrored database; confirm backend is connected to that same schema. Existing startup schedulers can perform database writes. Use a separate test connection and prevent email delivery; no DB or login/Assessment source rewrite.
+1. Owner confirmed local XAMPP `rfid` is an isolated development copy with backup ready. Verify its metadata and actual backend datasource; do not use empty `test` or any shared/mirrored database. Existing startup schedulers can perform database writes. Use a separate test connection and prevent email delivery; no DB or login/Assessment source rewrite.
 2. Perform only the read-only preflight; check MariaDB/MySQL version, table/column presence, engine, signed BIGINT IDs, collations, source length and unique keys, date/time fields, session/server timezone and relevant indexes. If schemas differ, revise the candidate instead of applying it blindly.
 3. Review independent backup/restore procedure and obtain explicit approval for isolated-only DDL. Apply only the approved versioned table creation to the isolated DB, confirm schema afterwards, then use designated test accounts/verified source configuration to test ownership scope, role denial, dynamic towers, historical dates, offline row/count/export parity, pagination and actual query plans/timing. No writes against shared DB.
 4. Finish report/dashboard legacy reader isolation, existing rollup reconciliation, Night/designation and common export integration; full regression (including protected Assessment read-only navigation), frontend/backend builds, security and performance evidence. No release while legacy endpoints can bypass scoped access.
@@ -50,6 +50,7 @@ New ownership rows must be entered by an authorized operator with verified exact
 | 02A | 39628e8 | Candidate REPORT_002 only | Build/tests PASS, migration pending |
 | 02B | 85c7ad6 | None | 7 targeted tests PASS |
 | 02C | 4bd4145 | None | 11 targeted tests PASS; frontend built, runtime/mapping pending |
+| 03A | Designation Room source batch | None; REPORT_002 remains sole candidate | Source syntax and portable SQL fixture PASS, owner Maven/frontend and MariaDB runtime pending |
 | Production | Not assigned | Final release manifest to be reconciled | Not approved / not executed |
 
 Owner's latest frontend console: Vite production build 14.87s, Vite v7.2.2 dev server ready in 326ms. No database migration, isolated runtime verification, backup restore or production deployment evidence supplied. Actual release changes will be refreshed before promotion.
@@ -57,3 +58,8 @@ Owner's latest frontend console: Vite production build 14.87s, Vite v7.2.2 dev s
 ## 5. Isolated schema preflight checkpoint (owner console)
 
 Read-only REPORT_002 preflight on database `test` returned MariaDB 10.4.32, session time_zone SYSTEM, system time_zone Asia/Calcutta, schema default utf8 / utf8_general_ci. All requested ClamoTag table, column and index metadata queries returned zero rows. This establishes that `test` is not a usable copy of the required application schema; it does not establish that every unrelated table is absent or that the running Java app connects to test. No table created or modified. Do not apply the ownership candidate to this database before preparing a complete isolated application schema plus synthetic or sanitized designated test records, checking metadata again, confirming datasource isolation, and explicit isolated migration approval. No real customer/Assessment records should be copied into test; do not overwrite an existing test schema. Production rfid remains unmodified by this preflight.
+
+
+## 6. Local rfid authorization and Designation Room batch (2026-12-30)
+
+Owner explicitly confirmed that local XAMPP `rfid` is an isolated development copy, backup ready, local migration/testing authorized. Use local `rfid` instead of preparing `test`. Required next gate: verify read-only preflight against local `rfid` and active datasource before candidate DDL; no schema execution evidence yet. If the table exists or metadata mismatches, reconcile first. Designation Room source reads existing `main`, hierarchy, location/tower masters, the candidate ownership table and existing designation interval rules. No new table, ALTER, index, data backfill or changes to Assessment. Production migration remains unapproved; one candidate new table only. Database compatibility and EXPLAIN remain pending.

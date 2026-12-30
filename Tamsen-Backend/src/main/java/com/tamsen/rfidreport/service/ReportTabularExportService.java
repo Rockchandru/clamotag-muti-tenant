@@ -155,7 +155,7 @@ public class ReportTabularExportService {
         for (String value : headers) checkGlyphs(base, value);
         for (List<String> row : rows) for (String value : row) checkGlyphs(base, value);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        Document document = new Document(PageSize.A4.rotate(), 35, 35, 32, 32);
+        Document document = new Document(headers.size() > 8 ? PageSize.A3.rotate() : PageSize.A4.rotate(), 35, 35, 32, 32);
         try {
             PdfWriter.getInstance(document, output);
             document.open();

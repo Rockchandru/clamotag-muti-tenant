@@ -68,3 +68,9 @@
 
 ## 2026-12-30 — Test schema preflight blocker
 - Owner ran the read-only REPORT_002 metadata preflight on test. MariaDB 10.4.32; session SYSTEM / system Asia/Calcutta; schema utf8 / utf8_general_ci. Zero matching required ClamoTag tables, columns, indexes. Test is not a usable baseline; isolate schema and use synthetic/sanitized designated records before migration. No DDL/data modifications or customer data persisted. No source changes; do not retest builds unnecessarily. Production manifest updated.
+
+
+## 2026-12-30 — Local isolated rfid authorization / Batch 03A
+- Owner chose existing isolated XAMPP rfid dev copy (not production/shared), confirmed backup ready and authorized local migration/testing. Stop test schema setup. Await local rfid read-only metadata/datasource check; no DDL run. Production remains untouched.
+- Implemented RM-07 Designation Room scoped reader, UI and common exports; RM-04 prefix search, bounded database count/page for this report; reused existing designation calculations and historical source mapping, require whole period verified, correct inclusive date boundary, preserve date/time and raw count basis. Added report-only menu/route; wide PDF A3 for >8 columns. No new schema delta, no protected module or auth changes. Existing dormant/legacy endpoints not certified.
+- Java source-17 parser 5/5 and TSX syntax 4/4 PASS; portable SQL fixture PASS from actual SQL with SQLite adaptations. Maven/classpath and frontend build unavailable here; owner run targeted ReportDesignationRoomServiceTest and ReportTabularExportServiceTest (11 tests expected) plus frontend build. MariaDB, local configuration/browser/export parity and remaining report/dashboard/Night/legacy isolation pending. No repeated unchanged tests or release promotion. Updated implementation status and production manifest.

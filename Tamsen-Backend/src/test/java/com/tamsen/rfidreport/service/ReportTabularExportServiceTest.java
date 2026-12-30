@@ -64,6 +64,17 @@ class ReportTabularExportServiceTest {
     }
 
     @Test
+    void wideReportsUseLandscapeA3() throws Exception {
+        var wide = java.util.Collections.nCopies(12, "Column");
+        PdfReader reader = new PdfReader(exporter.render(PDF, "Designation", "Period", wide, List.of(wide)));
+        try {
+            var page = reader.getPageSizeWithRotation(1);
+            assertTrue(page.getWidth() > 1100);
+            assertTrue(page.getWidth() > page.getHeight());
+        } finally { reader.close(); }
+    }
+
+    @Test
     void unsupportedFormatRejected() {
         assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomMessageException.class,
                 () -> ReportTabularExportService.Format.parse("doc")).getStatus());

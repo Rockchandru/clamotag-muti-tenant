@@ -75,6 +75,7 @@ export const all_routes = {
 	timingReport: "/rfid-report/timing",
 	nonPunchingReport: "/rfid-report/nonpunching",
 	offlineDeviceReport:"/rfid-report/offline-devices",
+	designationRoomReport: "/rfid-report/designation-room",
 	roomReport: "/rfid-report/room",
 	staffFoodReport: "/rfid-report/staff-food",
 	activeUnitsReport: "/rfid-report/active-units",
