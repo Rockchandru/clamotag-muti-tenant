@@ -18,12 +18,13 @@ def constant(src, name, previous):
 q = {}
 for name in ("VALID_OWNERSHIP", "SCOPE_PREDICATE"):
     q[name] = constant(scope_java, name, q)
-for name in ("PERMITTED", "ROOMS", "COUNT_SQL", "PAGE_SQL"):
+for name in ("PERMITTED", "ROOMS", "COUNT_SQL", "PAGE_SQL", "COUNTED_PAGE_SQL"):
     q[name] = constant(offline_java, name, q)
 
 def sql(name):
     # SQLite's fixture TEXT collation is binary. Implement MariaDB functions below.
-    return re.sub(r'\bBINARY\s+', '', q[name])
+    return re.sub(r'\bBINARY\s+', '', q[name]).replace(
+        "CONVERT(p.location USING utf8) COLLATE utf8_unicode_ci", "p.location")
 
 db = sqlite3.connect(":memory:")
 db.create_function("LOCATE", 2, lambda needle, s: s.find(needle) + 1 if s is not None else None)
@@ -80,7 +81,15 @@ def run(**overrides):
              towerId=None, roomSearch="", toDate="2025-01-10", start="2025-01-10 00:00:00",
              end="2025-01-11 00:00:00", limit=25, offset=0)
     p.update(overrides)
-    return db.execute(sql("COUNT_SQL"), p).fetchone(), db.execute(sql("PAGE_SQL"), p).fetchall()
+    counts = db.execute(sql("COUNT_SQL"), p).fetchone()
+    old_rows = db.execute(sql("PAGE_SQL"), p).fetchall()
+    counted = db.execute(sql("COUNTED_PAGE_SQL"), p).fetchall()
+    new_counts = counted[0][6:9] if counted else (0, 0, 0)
+    new_rows = [r[:5] for r in counted
+                if r[5] == 0 and p["offset"] < r[9] <= p["offset"] + p["limit"]]
+    assert new_counts == counts and new_rows == old_rows, (new_counts, counts, new_rows, old_rows)
+    assert len(counted) <= p["limit"] + 1
+    return counts, old_rows
 
 counts, rows = run()
 assert counts == (6, 2, 4), counts
@@ -89,6 +98,8 @@ assert rows == [(1, "Site A", "NORTH", "101", "2025-01-09 09:00:00"),
                 (1, "Site A", "NORTH", "103", None),
                 (1, "Site A", "NORTH", "107", "2025-01-09 08:00:00")], rows
 assert run(limit=2, offset=2) == (counts, rows[2:])
+assert run(limit=2, offset=10) == (counts, [])
+assert run(limit=2, offset=0) == (counts, rows[:2])
 assert run(towerId=2) == ((1, 1, 0), [])
 assert run(roomSearch="101") == ((2, 1, 1), [rows[0]])
 assert run(locationId=None)[0] == (7, 2, 5)
@@ -97,4 +108,4 @@ assert run(locationId=2) == ((0, 0, 0), [])
 assert run(locationId=3) == ((0, 0, 0), [])
 assert run(tenantId=2, clientCode="T2", companyId=20, branchId=200, locationId=3) == ((1, 1, 0), [])
 assert run(towerId=3) == ((0, 0, 0), [])
-print("PASS offline room SQL: exact ownership, tower identities, verified history, receipt cutoffs, actual last punch, unknown time, search, count and pagination.")
+print("PASS offline room SQL: exact ownership, tower identities, verified history, receipt cutoffs, actual last punch, unknown time, search, count and pagination, single counted page parity and sentinel handling.")

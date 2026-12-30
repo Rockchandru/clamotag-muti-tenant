@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "react-bootstrap";
 import baseApi from "../../../components/common-api/apiClient";
 import CommonFooter from "../../../components/common-footer/commonFooter";
-import { MasterTenantSelector, useAdministrativeTenantScope } from "../../../core/rbac/AdministrativeTenantScope";
+import { Link } from "react-router-dom";
+import { useAdministrativeTenantScope } from "../../../core/rbac/AdministrativeTenantScope";
 import { useAppSelector } from "../../../core/redux/store";
 import Error403 from "../../authentication/error-403/error403";
 
@@ -445,9 +446,8 @@ function ScopedLocationConfig(scope: ScopeProps) {
 
 export default function ReportLocationConfigPage() {
   const userType = useAppSelector(state => state.auth.user?.userType);
-  const { isMasterAdmin, tenantId, clientCode, tenants, selectTenant, isLoadingTenants } = useAdministrativeTenantScope();
+  const { isMasterAdmin, tenantId, clientCode } = useAdministrativeTenantScope();
   if (userType !== "MASTERADMIN" && userType !== "SUPERADMIN") return <Error403 />;
-  const activeTenants = tenants.filter(t => !!t.clientCode && (!t.status || t.status.toUpperCase() === "ACTIVE"));
   return (
     <div className="page-wrapper" id="main-content">
       <div className="content">
@@ -457,9 +457,8 @@ export default function ReportLocationConfigPage() {
             <p className="text-muted mb-0">Map each RFID source location to its company, branch and configured towers.</p>
           </div>
         </div>
-        {isMasterAdmin && <MasterTenantSelector tenantRequired tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
         {tenantId && clientCode ? <ScopedLocationConfig key={`${tenantId}:${clientCode}`} tenantId={tenantId} clientCode={clientCode} />
-          : <div className="alert alert-info">{isMasterAdmin ? "Select a tenant to manage its RFID locations." : "Tenant session context is missing. Please log in again."}</div>}
+          : <div className="alert alert-info">{isMasterAdmin ? <>Select a tenant on the <Link to="/index">Dashboard</Link> to manage its RFID locations.</> : "Tenant session context is missing. Please log in again."}</div>}
       </div>
       <CommonFooter />
     </div>

@@ -47,6 +47,7 @@ public class ReportOfflineRoomService {
                 FROM permitted p
                 JOIN main e ON e.client_code = :clientCode
                            AND BINARY e.client_code = BINARY p.source_client_code
+                           AND e.location = CONVERT(p.location USING utf8) COLLATE utf8_unicode_ci
                            AND BINARY e.location = BINARY p.location
                 WHERE e.date >= p.verified_from AND e.date <= :toDate
                   AND e.time_of_sheet_update < :end
@@ -77,11 +78,35 @@ public class ReportOfflineRoomService {
             LIMIT :limit OFFSET :offset
             """;
 
+    // The indexed non-binary location equality above is a coarse candidate
+    // predicate only. The exact BINARY comparison remains the authorization
+    // boundary. Current main.location is utf8/utf8_unicode_ci (schema audit).
+    // One aggregation feeds both counts and the page; row 1 acts as a summary
+    // sentinel even when the requested page is empty or all rooms are reported.
+    static final String COUNTED_PAGE_SQL = ROOMS + """
+            , ranked AS (
+                SELECT location_id, location, tower, room_number, last_punch, reported,
+                       COUNT(*) OVER () AS total_rooms,
+                       SUM(reported) OVER () AS reported_rooms,
+                       COUNT(*) OVER () - SUM(reported) OVER () AS offline_rooms,
+                       ROW_NUMBER() OVER (ORDER BY reported, location, location_id,
+                                                    BINARY tower, BINARY room_number) AS row_no
+                FROM rooms
+            )
+            SELECT location_id, location, tower, room_number, last_punch, reported,
+                   total_rooms, reported_rooms, offline_rooms, row_no
+            FROM ranked
+            WHERE row_no = 1 OR (reported = 0 AND row_no > :offset AND row_no <= :offset + :limit)
+            ORDER BY row_no
+            """;
+
     public record Room(long locationId, String location, String tower, String roomNumber,
                        LocalDateTime lastPunch) {}
     public record Counts(long totalRooms, long reportedRooms, long offlineCount) {}
     public record Result(List<Room> rows, long total, int page, int size, Counts summary,
                          LocalDate fromDate, LocalDate toDate, String timeZone) {}
+
+    record CountedRoom(Room room, Counts counts, long rowNumber, boolean reported) {}
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ReportLocationScopeService scopes;
@@ -91,7 +116,7 @@ public class ReportOfflineRoomService {
         this.scopes = scopes;
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 90)
     public Result list(long tenantId, Long companyId, Long branchId, Long locationId, Long towerId,
                        LocalDate fromDate, LocalDate toDate, String roomSearch, int page, int size) {
         validatePage(page, size);
@@ -154,6 +179,20 @@ public class ReportOfflineRoomService {
             if (count == null || count != 1) throw denied("Tower is not in the permitted location.");
         }
 
+        if (!export) {
+            List<CountedRoom> pageRows = jdbc.query(COUNTED_PAGE_SQL, params, (rs, i) ->
+                    new CountedRoom(readRoom(rs), new Counts(rs.getLong("total_rooms"),
+                            rs.getLong("reported_rooms"), rs.getLong("offline_rooms")),
+                            rs.getLong("row_no"), rs.getBoolean("reported")));
+            Counts counts = pageRows.isEmpty() ? new Counts(0, 0, 0) : pageRows.get(0).counts();
+            long offset = (long) page * size;
+            // Never return the summary sentinel as a data row on later/empty pages.
+            List<Room> rows = pageRows.stream()
+                    .filter(r -> !r.reported() && r.rowNumber() > offset && r.rowNumber() <= offset + size)
+                    .map(CountedRoom::room).toList();
+            return new Result(rows, counts.offlineCount(), page, size, counts, fromDate, toDate, BUSINESS_ZONE.getId());
+        }
+
         Counts counts = jdbc.queryForObject(COUNT_SQL, params, (rs, i) ->
                 new Counts(rs.getLong("total_rooms"), rs.getLong("reported_rooms"), rs.getLong("offline_rooms")));
         if (counts == null) throw new IllegalStateException("Offline room count returned no aggregate.");
@@ -164,11 +203,13 @@ public class ReportOfflineRoomService {
                             + MAX_EXPORT_ROWS + " rooms.");
         }
         List<Room> rows = counts.offlineCount() <= (long) page * size ? List.of()
-                : jdbc.query(PAGE_SQL, params, (rs, i) -> {
-                    Timestamp last = rs.getTimestamp("last_punch");
-                    return new Room(rs.getLong("location_id"), rs.getString("location"), rs.getString("tower"),
-                            rs.getString("room_number"), last == null ? null : last.toLocalDateTime());
-                });
+                : jdbc.query(PAGE_SQL, params, (rs, i) -> readRoom(rs));
         return new Result(rows, counts.offlineCount(), page, size, counts, fromDate, toDate, BUSINESS_ZONE.getId());
+    }
+
+    private static Room readRoom(java.sql.ResultSet rs) throws java.sql.SQLException {
+        Timestamp last = rs.getTimestamp("last_punch");
+        return new Room(rs.getLong("location_id"), rs.getString("location"), rs.getString("tower"),
+                rs.getString("room_number"), last == null ? null : last.toLocalDateTime());
     }
 }

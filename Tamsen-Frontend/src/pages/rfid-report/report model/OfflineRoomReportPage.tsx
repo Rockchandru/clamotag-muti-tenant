@@ -3,13 +3,13 @@ import type { FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import baseApi from "../../../components/common-api/apiClient";
 import CommonFooter from "../../../components/common-footer/commonFooter";
-import { MasterTenantSelector, useAdministrativeTenantScope } from "../../../core/rbac/AdministrativeTenantScope";
+import { Link } from "react-router-dom";
+import { useAdministrativeTenantScope } from "../../../core/rbac/AdministrativeTenantScope";
 import { getEffectiveClientCode, getStoredAuth } from "../../../core/auth/authStorage";
 import { useAppSelector } from "../../../core/redux/store";
 
 const REPORT = "/report-offline-rooms";
 const OPTIONS = "/report-location-scope";
-const CONFIG = "/report-location-config";
 const CHOICE_SIZE = 100;
 const MAX_EXPORT = 5000;
 type Format = "pdf" | "xlsx" | "csv";
@@ -22,10 +22,10 @@ type Result = {
   fromDate: string; toDate: string; timeZone: string;
 };
 type Filters = {
-  fromDate: string; toDate: string; company: Choice | null; branch: Choice | null;
+  fromDate: string; toDate: string;
   location: Choice | null; tower: Choice | null; roomSearch: string;
 };
-type Scope = { tenantId: number; clientCode: string; actorKey: string; username: string; canSelectHierarchy: boolean };
+type Scope = { tenantId: number; clientCode: string; actorKey: string; username: string };
 
 function todayIST() {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -42,7 +42,7 @@ function yesterdayIST() {
 
 function initialFilters(): Filters {
   const date = yesterdayIST();
-  return { fromDate: date, toDate: date, company: null, branch: null, location: null, tower: null, roomSearch: "" };
+  return { fromDate: date, toDate: date, location: null, tower: null, roomSearch: "" };
 }
 
 function validDateRange(from: string, to: string) {
@@ -54,7 +54,6 @@ function validDateRange(from: string, to: string) {
 function params(scope: Scope, filters: Filters) {
   return {
     tenantId: scope.tenantId,
-    companyId: filters.company?.id, branchId: filters.branch?.id,
     locationId: filters.location?.id, towerId: filters.tower?.id,
     fromDate: filters.fromDate, toDate: filters.toDate, roomSearch: filters.roomSearch.trim(),
   };
@@ -75,7 +74,8 @@ async function message(error: unknown, fallback: string) {
 }
 
 function readError(error: unknown) {
-  const value = error as { response?: { data?: { message?: string }; status?: number }; message?: string } | null;
+  const value = error as { code?: string; response?: { data?: { message?: string }; status?: number }; message?: string } | null;
+  if (value?.code === "ECONNABORTED" || value?.response?.status === 504) return "Offline room history query timed out. Select a specific location or tower and retry.";
   if (value?.response?.status === 503) return "RFID location ownership is not configured or the report schema is unavailable. Contact your administrator.";
   return value?.response?.data?.message || value?.message || "Unable to load report data.";
 }
@@ -93,14 +93,14 @@ function ChoicePicker({ scope, label, path, request, value, onChange, enabled = 
     enabled, retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const rows = query.data?.rows ?? [];
-  const plural = label === "Company" ? "companies" : label === "Branch" ? "branches" : label.toLowerCase() + "s";
+  const plural = label.toLowerCase() + "s";
   return <div className="col-lg-3 col-md-6">
     <label className="form-label" htmlFor={"offline-" + label.toLowerCase()}>{label}</label>
     <select id={"offline-" + label.toLowerCase()} className="form-select" value={value?.id ?? ""}
       disabled={!enabled || query.isFetching || query.isError}
       onChange={event => onChange(rows.find(row => String(row.id) === event.target.value)
         ?? (String(value?.id) === event.target.value ? value : null))}>
-      <option value="">{!enabled ? (label === "Tower" ? "Select a location first" : label === "Branch" ? "Select a company first" : "All") : "All " + plural}</option>
+      <option value="">{!enabled ? (label === "Tower" ? "Select a location first" : "All") : "All " + plural}</option>
       {value && !rows.some(row => row.id === value.id) && <option value={value.id}>{value.label}</option>}
       {rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select>
@@ -138,12 +138,11 @@ function ScopedOfflineReport({ scope }: { scope: Scope }) {
     setPage(0);
   };
   const datesValid = validDateRange(draft.fromDate, draft.toDate);
-  const hierarchy = { companyId: draft.company?.id, branchId: draft.branch?.id };
-  const locationParams = { ...hierarchy, businessDate: draft.toDate, activeOnly: false };
+  const locationParams = { businessDate: draft.toDate, activeOnly: false };
   const report = useQuery({
     queryKey: [...keyFor(scope), "rows", applied && params(scope, applied), page, size, run],
     queryFn: async ({ signal }) => (await baseApi.get<Result>(REPORT, {
-      params: { ...params(scope, applied!), page, size }, signal,
+      params: { ...params(scope, applied!), page, size }, signal, timeout: 100_000,
     })).data,
     enabled: applied !== null,
     retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
@@ -209,14 +208,7 @@ function ScopedOfflineReport({ scope }: { scope: Scope }) {
               <input id="offline-to" type="date" className="form-control" required max={todayIST()} min={draft.fromDate} value={draft.toDate}
                 onChange={e => update({ toDate: e.target.value, location: null, tower: null })} />
             </div>
-            {scope.canSelectHierarchy && <>
-              <ChoicePicker scope={scope} label="Company" path={CONFIG + "/companies"} request={{}} value={draft.company}
-                onChange={company => update({ company, branch: null, location: null, tower: null })} />
-              <ChoicePicker key={draft.company?.id ?? "no-company"} scope={scope} label="Branch" path={CONFIG + "/branches"}
-                request={{ companyId: draft.company?.id }} enabled={draft.company !== null} value={draft.branch}
-                onChange={branch => update({ branch, location: null, tower: null })} />
-            </>}
-            <ChoicePicker key={`locations:${draft.company?.id}:${draft.branch?.id}:${draft.toDate}`}
+            <ChoicePicker key={`locations:${draft.toDate}`}
               scope={scope} label="Location" path={OPTIONS + "/locations"} request={locationParams} enabled={datesValid}
               value={draft.location} onChange={location => update({ location, tower: null })} />
             <ChoicePicker key={`towers:${draft.location?.id}:${draft.toDate}`} scope={scope} label="Tower"
@@ -315,20 +307,17 @@ function ScopedOfflineReport({ scope }: { scope: Scope }) {
 
 export default function OfflineRoomReportPage() {
   const user = useAppSelector(state => state.auth.user);
-  const { isMasterAdmin, tenantId, clientCode, tenants, selectTenant, isLoadingTenants } = useAdministrativeTenantScope();
+  const { isMasterAdmin, tenantId, clientCode } = useAdministrativeTenantScope();
   const actorKey = JSON.stringify([user?.username, user?.userType, user?.selectedRoleId, user?.companyId, user?.branchId]);
-  const activeTenants = tenants.filter(tenant => !!tenant.clientCode && (!tenant.status || tenant.status.toUpperCase() === "ACTIVE"));
   return <div className="page-wrapper" id="main-content">
     <div className="content">
       <div className="mb-3">
         <h2 className="mb-1">Offline Room Report</h2>
         <p className="text-muted mb-0">Identify rooms without RFID reports in the selected period and review their last actual punch.</p>
       </div>
-      {isMasterAdmin && <MasterTenantSelector tenantRequired tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
       {user && tenantId && clientCode ? <ScopedOfflineReport key={actorKey + ":" + tenantId + ":" + clientCode}
-        scope={{ tenantId, clientCode, actorKey, username: user.username,
-          canSelectHierarchy: user.userType === "MASTERADMIN" || user.userType === "SUPERADMIN" }} />
-        : <div className="alert alert-info">{isMasterAdmin ? "Select a tenant to view its offline rooms." : "Tenant session context is missing. Please log in again."}</div>}
+        scope={{ tenantId, clientCode, actorKey, username: user.username }} />
+        : <div className="alert alert-info">{isMasterAdmin ? <>Select a tenant on the <Link to="/index">Dashboard</Link> first.</> : "Tenant session context is missing. Please log in again."}</div>}
     </div>
     <CommonFooter />
   </div>;

@@ -64,8 +64,7 @@ async function openConfig(page, tenantId, master) {
   await page.getByRole("heading", { name: "RFID Location Configuration", exact: true }).waitFor({ state: "visible", timeout });
   await page.getByRole("heading", { name: "Location ownership", exact: true }).waitFor({ state: "visible", timeout });
   const selector = page.getByRole("combobox", { name: "Select tenant scope" });
-  if (master) ensure(await selector.inputValue() === String(tenantId), "Master selected scope was not retained");
-  else ensure(await selector.count() === 0, "Tenant selector visible on tenant configuration");
+  ensure(await selector.count() === 0, "Configuration must reuse dashboard scope without a tenant selector");
   console.log("PASS", master ? "Master" : "Tenant", "configuration schema, scope and DB pagination; writes enabled =", status.writesEnabled);
   return { status, list, statusResponse };
 }
@@ -186,7 +185,8 @@ async function testReport(page, tenantId, master, spec, selected) {
   ensure(Array.isArray(options.rows) && options.rows.length <= 100, "Unbounded location choices");
   await page.getByRole("heading", { name: spec.name, exact: true }).waitFor({ state: "visible", timeout });
   const selector = page.getByRole("combobox", { name: "Select tenant scope" });
-  ensure(master ? await selector.inputValue() === String(tenantId) : await selector.count() === 0, "Report tenant scope UI mismatch");
+  ensure(await selector.count() === 0, "Report must reuse dashboard/session scope without a tenant selector");
+  ensure(await page.locator("#" + spec.prefix + "-company, #" + spec.prefix + "-branch").count() === 0, "Unexpected report hierarchy filters");
   const from = page.locator("#" + spec.prefix + "-from");
   const to = page.locator("#" + spec.prefix + "-to");
   const date = env.CLAMOTAG_REPORT_DATE || (selected?.verifiedFrom > yesterdayIST() ? selected.verifiedFrom : yesterdayIST());
@@ -215,10 +215,26 @@ async function testReport(page, tenantId, master, spec, selected) {
     ensure(Array.isArray(towers.rows) && towers.rows.length <= 100, "Tower options invalid");
     console.log("PASS dynamic location/tower choices; returned tower page size", towers.rows.length);
   }
-  const [response] = await Promise.all([
+  stage = spec.name + " apply filters / report API";
+  const start = Date.now();
+  const matches = r => {
+    const u = new URL(r.url());
+    return isLocal(u) && u.pathname.endsWith("/" + spec.api)
+      && r.method() === "GET" && u.searchParams.get("tenantId") === String(tenantId);
+  };
+  // An Axios cancellation has no HTTP response; report the failed request
+  // immediately instead of silently waiting for a 120-second response timer.
+  const finished = Promise.race([
     waitApi(page, spec.api, "GET", u => u.searchParams.get("tenantId") === String(tenantId), 120000),
-    page.getByRole("button", { name: "Apply filters", exact: true }).click(),
+    page.waitForEvent("requestfailed", { predicate: matches, timeout: 120000 }).then(() => {
+      throw new SmokeFailure("Report request was aborted or failed after " + Math.round((Date.now() - start)/1000) + " seconds; inspect backend query logs.");
+    }),
   ]);
+  const issued = page.waitForRequest(matches, { timeout: 20000 });
+  const [response] = await Promise.all([
+    finished, issued, page.getByRole("button", { name: "Apply filters", exact: true }).click(),
+  ]);
+  console.log("Report API HTTP", response.status(), "elapsed ms", Date.now() - start);
   const result = await body(response, spec.name);
   ensure(Array.isArray(result.rows) && Number.isFinite(result.total) && result.rows.length <= 25
     && result.total >= result.rows.length && Number(result.page) === 0, "Invalid report page/count");

@@ -65,16 +65,16 @@ class ReportOfflineRoomServiceTest {
         scope();
         var counts = new ReportOfflineRoomService.Counts(30, 5, 25);
         var row = new ReportOfflineRoomService.Room(1, "Site", "NORTH", "100", null);
-        doReturn(counts).when(jdbc).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
-                any(MapSqlParameterSource.class), any(RowMapper.class));
-        doReturn(List.of(row)).when(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+        var sentinel = new ReportOfflineRoomService.CountedRoom(row, counts, 1, false);
+        var pageRow = new ReportOfflineRoomService.CountedRoom(row, counts, 11, false);
+        doReturn(List.of(sentinel, pageRow)).when(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
                 any(MapSqlParameterSource.class), any(RowMapper.class));
         var result = service.list(1, null, null, null, null, day, day, "100", 1, 10);
         assertEquals(25L, result.total());
         assertEquals(List.of(row), result.rows());
         assertEquals(counts, result.summary());
         assertEquals("Asia/Kolkata", result.timeZone());
-        verify(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+        verify(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
                 argThat((MapSqlParameterSource p) ->
                         p.getValue("companyId").equals(10L)
                                 && p.getValue("branchId").equals(100L)
@@ -82,6 +82,27 @@ class ReportOfflineRoomServiceTest {
                                 && p.getValue("limit").equals(10)
                                 && p.getValue("offset").equals(10L)
                                 && p.getValue("roomSearch").equals("100")), any(RowMapper.class));
+        verify(jdbc, never()).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        verify(jdbc, never()).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void summarySentinelNeverLeaksReportedRoomAndEmptyHistoryReturnsZero() {
+        scope();
+        var counts = new ReportOfflineRoomService.Counts(1, 1, 0);
+        var row = new ReportOfflineRoomService.Room(1, "Site", "NORTH", "001", null);
+        doReturn(List.of(new ReportOfflineRoomService.CountedRoom(row, counts, 1, true)), List.of())
+                .when(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+                        any(MapSqlParameterSource.class), any(RowMapper.class));
+        var allReported = service.list(1, null, null, null, null, day, day, "", 0, 25);
+        assertEquals(counts, allReported.summary());
+        assertTrue(allReported.rows().isEmpty());
+        var empty = service.list(1, null, null, null, null, day, day, "", 0, 25);
+        assertEquals(new ReportOfflineRoomService.Counts(0, 0, 0), empty.summary());
+        assertTrue(empty.rows().isEmpty());
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

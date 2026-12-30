@@ -85,6 +85,14 @@ public class ReportOfflineRoomController {
                 .body(file);
     }
 
+    @ExceptionHandler({org.springframework.dao.QueryTimeoutException.class,
+            org.springframework.transaction.TransactionTimedOutException.class})
+    public ResponseEntity<Response> queryTimeout(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(new Response(504,
+                "REPORT-OFFLINE-504", "Offline room history query timed out. Select a specific location or tower.",
+                LocalDateTime.now()));
+    }
+
     @ExceptionHandler(BadSqlGrammarException.class)
     public ResponseEntity<Response> schemaMismatch(BadSqlGrammarException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Response(503,

@@ -83,3 +83,8 @@ Owner supplied successful SHOW CREATE TABLE rfid.report_location_ownership (phpM
 ## 9. Dashboard landing and report scope UX
 
 No new DDL, index or data migration. Local ownership table still confirmed empty at last owner evidence. Local-only configuration write switch is distinct from profile/datasource; use explicit isolated run option, remove after checks. Added opt-in owner-confirmed UI mapping smoke for an existing source, no new master/towers or guessed ownership. No live mapping or browser runtime evidence yet (extension unavailable); local runner requires isolated datasource and email disabled. Production unchanged; release gates remain.
+
+
+## 10. Local mapping runtime and Offline optimization
+
+Owner reported successful verified existing location assignment; existing master/towers reused, dynamic tower choices returned five; no owner/source labels recorded. Offline list timed out; actual backend HTTP/elapsed/plan unknown. No new DDL/index/rollup or raw history change in this batch. List query uses one grouped scan/window count and bounded page plus metadata sentinel; raw main.location collation conversion matches local reviewed utf8_unicode_ci, exact BINARY authorization retained. Confirm same raw column type/collation against target production metadata and review EXPLAIN with current indexes before release. Existing export count guard unchanged. Read-only inventory script lists existing masters/towers and current ownership; no automatic mapping/backfill. Live MariaDB timing and query plan pending. Dashboard-only selection/UI simplification has no DB delta. Production remains untouched.
