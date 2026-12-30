@@ -178,6 +178,15 @@ async function verifyExports(page, spec, expectedTotal) {
     console.log("PASS", spec.name, format, "download" + (format === "csv" ? " and exact record count" : " signature"));
   }
 }
+function selectDiagnosticLocation(rows) {
+  const wanted = env.CLAMOTAG_OFFLINE_ONLY === "YES" ? env.CLAMOTAG_DIAGNOSTIC_LOCATION : "";
+  if (wanted) {
+    const matches = rows.filter(r => r.label === wanted);
+    ensure(matches.length === 1, "Verified location not uniquely offered on the first date-scoped choices page; no report query sent");
+    return { id: matches[0].id, location: matches[0].label };
+  }
+  return rows.length ? { id: rows[0].id, location: rows[0].label } : null;
+}
 async function testReport(page, tenantId, master, spec, selected) {
   const optionsWait = waitApi(page, "report-location-scope/locations", "GET", u => u.searchParams.get("tenantId") === String(tenantId));
   const [firstOptions] = await Promise.all([optionsWait, page.goto(url(spec.route))]);
@@ -200,9 +209,9 @@ async function testReport(page, tenantId, master, spec, selected) {
       (async () => { await from.fill(date); await to.fill(date); })(),
     ]);
     const choices = await body(dateResponse, "Date-scoped location choices");
-    if (!selectedFilter && choices.rows.length) selectedFilter = { id: choices.rows[0].id, location: choices.rows[0].label };
-  } else if (!selectedFilter && options.rows.length) {
-    selectedFilter = { id: options.rows[0].id, location: options.rows[0].label };
+    if (!selectedFilter) selectedFilter = selectDiagnosticLocation(choices.rows);
+  } else if (!selectedFilter) {
+    selectedFilter = selectDiagnosticLocation(options.rows);
   }
   const loc = page.locator("#" + spec.prefix + "-location");
   if (selectedFilter) {
@@ -216,24 +225,57 @@ async function testReport(page, tenantId, master, spec, selected) {
     console.log("PASS dynamic location/tower choices; returned tower page size", towers.rows.length);
   }
   stage = spec.name + " apply filters / report API";
+  const button = page.getByRole("button", { name: "Apply filters", exact: true });
+  ensure(await button.count() === 1, "Apply filters button not uniquely available");
+  const formState = async () => {
+    try {
+      return await from.evaluate(el => {
+        const form = el.form;
+        return { formPresent: !!form, invalidControls: form ? Array.from(form.querySelectorAll(":invalid"), x => x.id || x.tagName) : [],
+          applyDisabled: form ? !!form.querySelector('button[type="submit"]')?.disabled : null };
+      });
+    } catch { return { formPresent: false, invalidControls: [], applyDisabled: null }; }
+  };
+  const initial = await formState();
+  console.log("Apply form state:", JSON.stringify(initial));
+  ensure(initial.formPresent && !initial.invalidControls.length && !initial.applyDisabled, "Apply form is invalid or disabled; check date fields");
   const start = Date.now();
+  // Observe the endpoint before imposing the tenant assertion: a wrong or
+  // missing parameter must fail explicitly, not look like a server timeout.
   const matches = r => {
     const u = new URL(r.url());
-    return isLocal(u) && u.pathname.endsWith("/" + spec.api)
-      && r.method() === "GET" && u.searchParams.get("tenantId") === String(tenantId);
+    return isLocal(u) && u.pathname.endsWith("/" + spec.api) && r.method() === "GET";
   };
-  // An Axios cancellation has no HTTP response; report the failed request
-  // immediately instead of silently waiting for a 120-second response timer.
-  const finished = Promise.race([
-    waitApi(page, spec.api, "GET", u => u.searchParams.get("tenantId") === String(tenantId), 120000),
-    page.waitForEvent("requestfailed", { predicate: matches, timeout: 120000 }).then(() => {
-      throw new SmokeFailure("Report request was aborted or failed after " + Math.round((Date.now() - start)/1000) + " seconds; inspect backend query logs.");
-    }),
-  ]);
-  const issued = page.waitForRequest(matches, { timeout: 20000 });
-  const [response] = await Promise.all([
-    finished, issued, page.getByRole("button", { name: "Apply filters", exact: true }).click(),
-  ]);
+  let pageErrors = 0;
+  const onError = () => { pageErrors++; };
+  page.on("pageerror", onError);
+  let request;
+  try {
+    const issued = page.waitForRequest(matches, { timeout: 25000 }).catch(() => null);
+    try { await button.click({ timeout: 10000 }); }
+    catch { throw new SmokeFailure("Apply filters click failed; button blocked or detached. Form state: " + JSON.stringify(await formState())); }
+    request = await issued;
+    if (!request) {
+      console.log("Post-click form state:", JSON.stringify(await formState()), "browser errors:", pageErrors);
+      console.log("Report prompt still visible:", await page.getByText("Choose filters and apply them to load the report.", { exact: true }).isVisible());
+      throw new SmokeFailure("No report GET dispatched within 25 seconds after Apply. Inspect frontend submit/query state, not database performance yet.");
+    }
+    const actual = new URL(request.url());
+    const tenantMatches = actual.searchParams.get("tenantId") === String(tenantId);
+    const dateMatches = actual.searchParams.get("fromDate") === date && actual.searchParams.get("toDate") === date;
+    const locationMatches = !selectedFilter || actual.searchParams.get("locationId") === String(selectedFilter.id);
+    console.log("Report GET dispatched after", Date.now() - start, "ms; tenant/date/location match:", tenantMatches, dateMatches, locationMatches);
+    ensure(tenantMatches && dateMatches && locationMatches, "Report request scope/filter parameters do not match the selected values");
+  } finally { page.off("pageerror", onError); }
+  let timer;
+  let response;
+  try {
+    response = await Promise.race([
+      request.response(),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new SmokeFailure("Report GET dispatched, but no HTTP response within 115 seconds; inspect backend SQL/pool logs.")), 115000); }),
+    ]);
+  } finally { clearTimeout(timer); }
+  ensure(response, "Report GET dispatched but failed without HTTP response after " + (Date.now() - start) + " ms; inspect backend and browser network.");
   console.log("Report API HTTP", response.status(), "elapsed ms", Date.now() - start);
   const result = await body(response, spec.name);
   ensure(Array.isArray(result.rows) && Number.isFinite(result.total) && result.rows.length <= 25
@@ -259,7 +301,7 @@ async function testReport(page, tenantId, master, spec, selected) {
 }
 async function main() {
   ensure(env.CLAMOTAG_ISOLATED_DB === "YES" && isLocal(base) && clientCode && env.CLAMOTAG_MASTER_USER
-    && env.CLAMOTAG_MASTER_PASSWORD && env.CLAMOTAG_TENANT_USER && env.CLAMOTAG_TENANT_PASSWORD, "Local test precondition or credentials missing");
+    && env.CLAMOTAG_MASTER_PASSWORD && (env.CLAMOTAG_OFFLINE_ONLY === "YES" ? env.CLAMOTAG_DIAGNOSTIC_LOCATION : (env.CLAMOTAG_TENANT_USER && env.CLAMOTAG_TENANT_PASSWORD)), "Local test precondition or credentials missing");
   browser = await chromium.launch({ headless: env.CLAMOTAG_HEADED !== "1" });
   const mc = await browser.newContext();
   const master = await mc.newPage();
@@ -288,6 +330,14 @@ async function main() {
   }, clientCode);
   ensure(tenantId, "Requested test tenant unavailable");
   await selector.selectOption(tenantId);
+  if (env.CLAMOTAG_OFFLINE_ONLY === "YES") {
+    stage = "Master Offline Room Report (read-only diagnostic)";
+    await testReport(master, tenantId, true,
+      { name: "Offline Room Report", route: "/rfid-report/offline-devices", api: "report-offline-rooms", prefix: "offline" }, null);
+    await mc.close();
+    console.log("PASS: focused Master offline report read; no mapping, tenant login or export checks performed.");
+    return;
+  }
   stage = "Master configuration";
   const masterConfig = await openConfig(master, tenantId, true);
   stage = "Optional verified existing source mapping";

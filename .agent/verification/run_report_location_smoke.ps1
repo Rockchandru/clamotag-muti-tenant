@@ -1,5 +1,6 @@
 # Runs local Playwright UI smoke. Prompted credentials remain in process memory only.
 # Owner must have started the local backend and Vite on isolated, restorable rfid.
+param([switch]$OfflineOnly)
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $pw = Join-Path $env:TEMP "clamotag-playwright"
@@ -9,7 +10,7 @@ if (-not (Test-Path "$pw\node_modules\playwright\package.json")) {
 $envKeys = @("CLAMOTAG_MASTER_USER","CLAMOTAG_MASTER_PASSWORD","CLAMOTAG_TENANT_USER","CLAMOTAG_TENANT_PASSWORD",
     "CLAMOTAG_TEST_CLIENT_CODE","CLAMOTAG_TEST_URL","CLAMOTAG_ISOLATED_DB","CLAMOTAG_HEADED",
     "CLAMOTAG_MAPPING_CONFIRMED","CLAMOTAG_MAPPING_LOCATION","CLAMOTAG_MAPPING_COMPANY",
-    "CLAMOTAG_MAPPING_BRANCH","CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE","NODE_PATH")
+    "CLAMOTAG_MAPPING_BRANCH","CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE","CLAMOTAG_OFFLINE_ONLY","CLAMOTAG_DIAGNOSTIC_LOCATION","NODE_PATH")
 $old = @{}
 foreach ($key in $envKeys) { $old[$key] = [Environment]::GetEnvironmentVariable($key, "Process") }
 try {
@@ -17,12 +18,15 @@ try {
         throw "Local isolated test not confirmed"
     }
     $master = Get-Credential -Message "Master Admin login"
-    $tenant = Get-Credential -Message "Tenant SUPERADMIN login"
-    if (-not $master -or -not $tenant) { throw "Credentials cancelled" }
+    $tenant = $null
+    if (-not $OfflineOnly) { $tenant = Get-Credential -Message "Tenant SUPERADMIN login" }
+    if (-not $master -or (-not $OfflineOnly -and -not $tenant)) { throw "Credentials cancelled" }
     $env:CLAMOTAG_MASTER_USER = $master.UserName
     $env:CLAMOTAG_MASTER_PASSWORD = $master.GetNetworkCredential().Password
-    $env:CLAMOTAG_TENANT_USER = $tenant.UserName
-    $env:CLAMOTAG_TENANT_PASSWORD = $tenant.GetNetworkCredential().Password
+    if ($tenant) {
+        $env:CLAMOTAG_TENANT_USER = $tenant.UserName
+        $env:CLAMOTAG_TENANT_PASSWORD = $tenant.GetNetworkCredential().Password
+    }
     $env:CLAMOTAG_TEST_CLIENT_CODE = (Read-Host "Tenant client code").Trim()
     $env:CLAMOTAG_TEST_URL = "http://localhost:5173"
     $env:CLAMOTAG_ISOLATED_DB = "YES"
@@ -31,7 +35,13 @@ try {
     $env:CLAMOTAG_MAPPING_CONFIRMED = "NO"
     foreach ($key in @("CLAMOTAG_MAPPING_LOCATION","CLAMOTAG_MAPPING_COMPANY","CLAMOTAG_MAPPING_BRANCH",
         "CLAMOTAG_MAPPING_VERIFIED_FROM","CLAMOTAG_REPORT_DATE")) { [Environment]::SetEnvironmentVariable($key, $null, "Process") }
-    if ((Read-Host "Already KNOW the actual owner of one existing RFID source and earliest verified date? Type YES to test saving it, or Enter for read-only smoke") -ceq "YES") {
+    $env:CLAMOTAG_OFFLINE_ONLY = "NO"
+    $env:CLAMOTAG_DIAGNOSTIC_LOCATION = ""
+    if ($OfflineOnly) {
+        $env:CLAMOTAG_OFFLINE_ONLY = "YES"
+        $env:CLAMOTAG_DIAGNOSTIC_LOCATION = (Read-Host "Exact existing verified source location (read-only)").Trim()
+        if (-not $env:CLAMOTAG_DIAGNOSTIC_LOCATION) { throw "Verified location required" }
+    } elseif ((Read-Host "Already KNOW the actual owner of one existing RFID source and earliest verified date? Type YES to test saving it, or Enter for read-only smoke") -ceq "YES") {
         $env:CLAMOTAG_MAPPING_LOCATION = Read-Host "Exact existing source location"
         $env:CLAMOTAG_MAPPING_COMPANY = Read-Host "Exact verified company name"
         $env:CLAMOTAG_MAPPING_BRANCH = Read-Host "Exact verified branch name"
@@ -41,7 +51,11 @@ try {
         } else { throw "Mapping not confirmed; no test write executed" }
     }
     $date = Read-Host "Optional report date YYYY-MM-DD (Enter for yesterday, or verified date if later)"
-    if ($date) { $env:CLAMOTAG_REPORT_DATE = $date }
+    if ($date) {
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($date, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsed)) { throw "Use YYYY-MM-DD or leave blank" }
+        $env:CLAMOTAG_REPORT_DATE = $date
+    }
     & node "$repo\.agent\verification\report_location_playwright_smoke.cjs"
     if ($LASTEXITCODE -ne 0) { throw "Playwright smoke failed (exit $LASTEXITCODE)" }
 }
