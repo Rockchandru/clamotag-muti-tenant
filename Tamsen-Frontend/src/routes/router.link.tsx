@@ -6,6 +6,7 @@ import { MODULE } from "../core/rbac/modules";
 
 // import RfidReportsPage from "../pages/rfid-report/RfidReportsPage";
 import ActiveUnitsPage from "../pages/rfid-report/report model/ActiveUnitsPage";
+import ReportLocationConfigPage from "../pages/rfid-report/report model/ReportLocationConfigPage";
 import EmployeeReportPage from "../pages/rfid-report/report model/EmployeeReportPage";
 import NonPunchingReportPage from "../pages/rfid-report/report model/NonPunchingReportPage";
 import RoomReportPage from "../pages/rfid-report/report model/RoomReportpage";
@@ -1783,6 +1784,18 @@ export const publicRoutes = [
 		),
 
 		meta_title: "Active Units Report", 
+	},
+	{
+		id: "report-location-config",
+		path: all_routes.reportLocationConfig,
+		element: (
+			<RequireModuleAccess module={MODULE.REPORTS}>
+				<Suspense fallback={suspenseFallback}>
+					<ReportLocationConfigPage />
+				</Suspense>
+			</RequireModuleAccess>
+		),
+		meta_title: "RFID Location Configuration",
 	},
 
 	{

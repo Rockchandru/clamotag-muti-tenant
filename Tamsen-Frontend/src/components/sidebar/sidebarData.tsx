@@ -409,6 +409,7 @@ export const SidebarData: SidebarSection[] = [
           { label: "Non-Punching Report", link: all_routes.nonPunchingReport },
           // { label: "Offline Device Report", link: all_routes.offlineDeviceReport },
           { label: "Active Units Report", link: all_routes.activeUnitsReport },
+          { label: "RFID Location Configuration", link: all_routes.reportLocationConfig },
           { label: "Staff Food Report", link: all_routes.staffFoodReport },
         ],
       },

@@ -52,7 +52,10 @@ const Sidebar = () => {
 
   const filterMasterAdminOnlyItems = (items: SidebarMenuItem[]): SidebarMenuItem[] =>
     items
-      .filter((item) => !item.link || !MASTERADMIN_ONLY_LINKS.includes(item.link))
+      .filter((item) => !item.link || (
+        !MASTERADMIN_ONLY_LINKS.includes(item.link) &&
+        (item.link !== all_routes.reportLocationConfig || userType === "SUPERADMIN")
+      ))
       .map((item) => ({
         ...item,
         submenuItems: item.submenuItems

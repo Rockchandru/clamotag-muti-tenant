@@ -78,6 +78,7 @@ export const all_routes = {
 	roomReport: "/rfid-report/room",
 	staffFoodReport: "/rfid-report/staff-food",
 	activeUnitsReport: "/rfid-report/active-units",
+	reportLocationConfig: "/rfid-report/location-config",
 
 	notifications: "/notifications",
 	messages: "/messages",

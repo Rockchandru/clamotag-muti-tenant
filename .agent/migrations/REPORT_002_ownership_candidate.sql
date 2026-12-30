@@ -2,8 +2,9 @@
 -- Candidate additive DDL, MariaDB 10.4.32.
 -- Verify IDs/signedness, InnoDB and source/master collation with
 -- REPORT_002_preflight_read_only.sql on an isolated backup before approval.
--- Use the verified existing source/master collation; default database collation
--- below is a candidate only. If not identical, revise DDL before execution.
+-- Supplied schema snapshot confirms signed BIGINT master IDs and utf8mb4_unicode_ci
+-- on both master tables. Set it explicitly; verify the current isolated DB first.
+-- Raw main is utf8/utf8_unicode_ci; report ownership comparisons use exact labels.
 -- No backfill, raw data alteration, legacy table alteration or automatic runner.
 -- No IF NOT EXISTS: existing incompatible table must stop migration.
 CREATE TABLE report_location_ownership (
@@ -23,7 +24,7 @@ CREATE TABLE report_location_ownership (
     UNIQUE KEY uq_report_owner_source (source_client_code, source_location),
     KEY ix_report_owner_scope (tenant_id, company_id, branch_id, location_master_id),
     CONSTRAINT ck_report_owner_active CHECK (config_active IN (0, 1))
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Rollback review: MariaDB DDL implicitly commits. Do not DROP a populated
 -- mapping or a table referenced by application code. Use the approved backup
