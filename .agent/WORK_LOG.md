@@ -121,3 +121,7 @@
 - Owner focused read PASS login/location/form/scope; GET dispatched 52 ms, HTTP 500 at 93440 ms. Suspected timeout, not proven without backend exception. No Night data/export pass. Requested sanitized error cause.
 - Optimized report-only SQL to a single window/aggregate chain, short ACTUAL exact pair-count shortcut, long ACTUAL and ALL retained; DB-level count/rank/page and metadata sentinel, checked hex room aggregation. Guard partial ALL recursion and truncated room list. SQL error logging class/state/code and explicit timeout response; no timeout increase, new DDL/index or other application/module changes.
 - Portable SQL fixture PASS (all three paths including >12h gap, scope/count/paging/export cap); Java 17 syntax PASS 3/3. Updated 8 JUnit tests not executed; local Maven and focused Night MariaDB smoke pending. No release.
+
+## 2026-12-31 — Owner optimized Night empty-result runtime PASS
+- Focused local Master and Tenant Night login/location/form/scope and configured ACTUAL window PASS; HTTP 200 317/419 ms, zero rows for both; Night cross-tenant denial 403 PASS. No mapping/other reports or exports repeated. Empty-date response only, not evidence of data-bearing timing improvement versus prior 93s failure.
+- Remaining one known populated night to verify actual calculated rows/paging/exports, restricted logins/row parity and target integration evidence. No application changes or release.
