@@ -79,3 +79,7 @@
 ## 2026-12-30 — Local rfid direct schema review
 - Owner supplied complete direct metadata on isolated XAMPP rfid; required six existing tables present, ownership table absent, expected signed IDs, keys, widths, engine and collations match candidate. Legacy filtered INFORMATION_SCHEMA returned zero despite populated schema; added direct SHOW fallback and corrected earlier unsupported conclusion about test. No customer record values or credential details retained.
 - Owner's prior local isolated/backup authorization permits exact candidate CREATE on local only; sent instructions to owner. No migration or mapping execution observed yet; production untouched. Existing indexes reused pending actual EXPLAIN, no ALTER or new index. Record new table shape/empty count after owner executes; actual backend datasource and role/runtime checks pending. Documentation/preflight only; no repeated build needed.
+
+
+## 2026-12-30 — Local REPORT_002 migration existence check
+- Owner reported successful SHOW CREATE TABLE rfid.report_location_ownership and COUNT(*) = 0. Table exists, empty. phpMyAdmin truncates displayed DDL; full shape not independently verified. Candidate not to be rerun; no customer mappings, production DB changes or legacy table alterations evidenced. Guided local-only VM property after datasource verification, existing location UI config with confirmed ownership/date and role/runtime tests. Documentation-only checkpoint; no repeat builds.
