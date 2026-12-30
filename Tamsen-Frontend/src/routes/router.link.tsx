@@ -7,6 +7,7 @@ import { MODULE } from "../core/rbac/modules";
 // import RfidReportsPage from "../pages/rfid-report/RfidReportsPage";
 import ActiveUnitsPage from "../pages/rfid-report/report model/ActiveUnitsPage";
 import ReportLocationConfigPage from "../pages/rfid-report/report model/ReportLocationConfigPage";
+import OfflineRoomReportPage from "../pages/rfid-report/report model/OfflineRoomReportPage";
 import EmployeeReportPage from "../pages/rfid-report/report model/EmployeeReportPage";
 import NonPunchingReportPage from "../pages/rfid-report/report model/NonPunchingReportPage";
 import RoomReportPage from "../pages/rfid-report/report model/RoomReportpage";
@@ -1760,17 +1761,18 @@ export const publicRoutes = [
 
 		meta_title: "Non-Punching Report",
 	},
-/* 	{
+	{
 		id: "140",
 		path: all_routes.offlineDeviceReport,
 		element: (
-			<Suspense fallback={suspenseFallback}>
-				<OfflineDeviceReportPage />
-			</Suspense>
+			<RequireModuleAccess module={MODULE.REPORTS}>
+				<Suspense fallback={suspenseFallback}>
+					<OfflineRoomReportPage />
+				</Suspense>
+			</RequireModuleAccess>
 		),
-
-		meta_title: "Offline Device Report",
-	}, */
+		meta_title: "Offline Room Report",
+	},
 
 	{
 		id: "141", 

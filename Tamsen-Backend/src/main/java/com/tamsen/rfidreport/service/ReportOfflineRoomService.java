@@ -94,9 +94,27 @@ public class ReportOfflineRoomService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Result list(long tenantId, Long companyId, Long branchId, Long locationId, Long towerId,
                        LocalDate fromDate, LocalDate toDate, String roomSearch, int page, int size) {
+        validatePage(page, size);
+        return query(tenantId, companyId, branchId, locationId, towerId,
+                fromDate, toDate, roomSearch, page, size, false);
+    }
+
+    // Export uses the exact list boundary and SQL, in one consistent read snapshot.
+    // A large result is rejected explicitly, never silently truncated.
+    public static final int MAX_EXPORT_ROWS = ReportTabularExportService.MAX_ROWS;
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Result exportRows(long tenantId, Long companyId, Long branchId, Long locationId, Long towerId,
+                             LocalDate fromDate, LocalDate toDate, String roomSearch) {
+        return query(tenantId, companyId, branchId, locationId, towerId,
+                fromDate, toDate, roomSearch, 0, MAX_EXPORT_ROWS, true);
+    }
+
+    private Result query(long tenantId, Long companyId, Long branchId, Long locationId, Long towerId,
+                         LocalDate fromDate, LocalDate toDate, String roomSearch, int page, int size,
+                         boolean export) {
         validateBusinessDate(fromDate);
         validateBusinessDate(toDate);
-        validatePage(page, size);
         if (toDate.isBefore(fromDate) || ChronoUnit.DAYS.between(fromDate, toDate) > 30) {
             throw invalid("Choose a report period of at most 31 inclusive days.");
         }
@@ -108,7 +126,9 @@ public class ReportOfflineRoomService {
         if (search.length() > 100) throw invalid("Room search must be at most 100 characters.");
         Scope scope = scopes.resolve(tenantId, companyId, branchId, "view");
         scopes.requireSchema();
-        MapSqlParameterSource params = pageParams(scope.params(), page, size)
+        MapSqlParameterSource params = scope.params()
+                .addValue("limit", size)
+                .addValue("offset", (long) page * size)
                 .addValue("locationId", locationId, Types.BIGINT)
                 .addValue("towerId", towerId, Types.BIGINT)
                 .addValue("fromDate", fromDate)
@@ -137,6 +157,12 @@ public class ReportOfflineRoomService {
         Counts counts = jdbc.queryForObject(COUNT_SQL, params, (rs, i) ->
                 new Counts(rs.getLong("total_rooms"), rs.getLong("reported_rooms"), rs.getLong("offline_rooms")));
         if (counts == null) throw new IllegalStateException("Offline room count returned no aggregate.");
+        if (export && counts.offlineCount() > MAX_EXPORT_ROWS) {
+            throw new com.tamsen.rfidreport.exception.CustomMessageException(
+                    org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE, "REPORT-EXPORT-413",
+                    "Too many matching rooms to export. Narrow the filters to at most "
+                            + MAX_EXPORT_ROWS + " rooms.");
+        }
         List<Room> rows = counts.offlineCount() <= (long) page * size ? List.of()
                 : jdbc.query(PAGE_SQL, params, (rs, i) -> {
                     Timestamp last = rs.getTimestamp("last_punch");

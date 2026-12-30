@@ -83,4 +83,44 @@ class ReportOfflineRoomServiceTest {
                                 && p.getValue("offset").equals(10L)
                                 && p.getValue("roomSearch").equals("100")), any(RowMapper.class));
     }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void exportUsesSameAuthorizedQueryAndAllMatchingRows() {
+        scope();
+        var counts = new ReportOfflineRoomService.Counts(3, 1, 2);
+        var rows = List.of(new ReportOfflineRoomService.Room(1, "Site", "NORTH", "001", null),
+                new ReportOfflineRoomService.Room(1, "Site", "SOUTH", "001", day.minusDays(1).atTime(9, 0)));
+        doReturn(counts).when(jdbc).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(rows).when(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+
+        var result = service.exportRows(1, null, null, null, null, day, day, "001");
+        assertEquals(rows, result.rows());
+        assertEquals(2L, result.total());
+        verify(scopes).resolve(1L, null, null, "view");
+        verify(scopes).requireSchema();
+        verify(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                argThat((MapSqlParameterSource p) -> p.getValue("companyId").equals(10L)
+                        && p.getValue("branchId").equals(100L)
+                        && p.getValue("clientCode").equals("SYNTH")
+                        && p.getValue("offset").equals(0L)
+                        && p.getValue("limit").equals(ReportOfflineRoomService.MAX_EXPORT_ROWS)
+                        && p.getValue("roomSearch").equals("001")), any(RowMapper.class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void largeExportRejectsBeforeLoadingRows() {
+        scope();
+        long tooMany = ReportOfflineRoomService.MAX_EXPORT_ROWS + 1L;
+        doReturn(new ReportOfflineRoomService.Counts(tooMany, 0, tooMany))
+                .when(jdbc).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
+                        any(MapSqlParameterSource.class), any(RowMapper.class));
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, assertThrows(CustomMessageException.class,
+                () -> service.exportRows(1, null, null, null, null, day, day, "")).getStatus());
+        verify(jdbc, never()).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+    }
 }
