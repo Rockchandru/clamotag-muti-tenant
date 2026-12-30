@@ -15,15 +15,15 @@ This specification refines and supersedes the corresponding draft requirements i
 
 | ID | Requirement | Status at checkpoint |
 |---|---|---|
-| RM-01 | Report/dashboard/list/export scope per tenant, company, branch and permitted location, with current login unchanged | Source gap verified; pending implementation |
-| RM-02 | New RFID Location Configuration UI, visible and accessible only to MASTERADMIN and tenant SUPERADMIN | Owner confirmed; pending implementation |
+| RM-01 | Report/dashboard/list/export scope per tenant, company, branch and permitted location, with current login unchanged | Source gap verified; mapping design/migration review started |
+| RM-02 | New RFID Location Configuration UI, visible and accessible only to MASTERADMIN and tenant SUPERADMIN | Detailed mapping contract and candidate migration prepared; application implementation pending |
 | RM-03 | Dynamic location and tower filter/columns using existing configuration and scoped master data; no fixed A-E logic | Source gap verified; pending implementation |
 | RM-04 | Scoped fast employee search, common filters, DB pagination/filter/sort/count, bounded page sizes | Owner confirmed; pending implementation |
 | RM-05 | Offline Room Report UI with Location, Room Number, Last Punch | Backend source reviewed; pending implementation |
 | RM-06 | Night Report screen using existing backend and calculations, not mail send flow | Existing backend verified; pending implementation |
 | RM-07 | Expose existing Designation Room report after checking scope/permissions/contracts | Existing dormant source identified; pending implementation |
 | RM-08 | Common PDF/XLSX/CSV for all report screens, exact filter/calculation parity | Owner confirmed; pending implementation |
-| RM-09 | Dashboard scope, Top/Low/Compliance correctness, rollup coverage and freshness | First source batch implemented: global Master Admin daily-rollup aggregation; full company/branch scope and runtime verification pending |
+| RM-09 | Dashboard scope, Top/Low/Compliance correctness, rollup coverage and freshness | Batch 01 local build and dashboard Playwright smoke PASS; company/branch scope and rollup coverage pending |
 | RM-10 | Schema compatibility, performance, security, focused verification and release gates | Plan recorded; pending tests |
 
 ## 1. Configuration screen and UI contract
@@ -75,16 +75,16 @@ Restore scope-aware cards, location overview, attendance/device counts, Top/Low 
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Final requirements and UI preview, source verification | Documented (review checkpoint) |
-| 1 | Mapping/role and API design, migration review; restricted configuration UI and scope isolation | Not started |
+| 1 | Mapping/role and API design, migration review; restricted configuration UI and scope isolation | Review started: see REPORT_LOCATION_CONFIG_DESIGN.md; no DDL applied |
 | 2 | Dynamic towers, reports, DB pagination/search and rollup compatibility | Not started |
-| 3 | Dashboard and performance correctness, coverage/freshness | In progress: Master Admin global performance first batch; remaining scope and rollup coverage pending |
+| 3 | Dashboard and performance correctness, coverage/freshness | Batch 01 local build and Playwright smoke PASS; remaining company/branch scope and rollup coverage pending |
 | 4 | Offline last punch, Night and Designation screen, common exports | Not started |
 | 5 | Isolated integration, code review, performance and security tests, browser smoke | Not started |
 | 6 | Owner review, feature -> dev -> staging -> main promotion | Not started |
 
 Source audit and schema-snapshot review previously completed; this checkpoint verified Night Report controller/service/DTO/generator, offline projection, Active Units route and access pattern. Earlier checkpoint was documentation only. Owner subsequently authorized feature/report-management commits and confirmed starting implementation. Historical source ownership mapping and migration plan still need review. No live database migration, live browser/DB confirmation or production change. Keep future work evidence, changed files, test commands/results and blockers in WORK_LOG and this status matrix.
 
-## 8. Batch 01 — Master Admin global performance (source implemented; integration pending)
+## 8. Batch 01 — Master Admin global performance (source implemented; local smoke passed; integration gate pending)
 
 Approved additional requirement: Master Admin dashboard without selecting a tenant must show available data for all active tenants; selecting a tenant must retain the same scoped calculations as tenant login. Existing admin management and login are unchanged. Current master empty performance responses were intentional safeguards against unscoped raw event scans. The separate global read path resolves allowed active tenants server-side and uses only performance_daily. Database generation/rollup coverage remains a separate pending work item.
 
@@ -97,3 +97,10 @@ Approved additional requirement: Master Admin dashboard without selecting a tena
 - Owner pulled f0d0530 into the Windows report feature workspace with a clean fast-forward and reported backend build and application restart successful. Exact Maven test output was not supplied, so JUnit pass is not yet verified.
 - Owner supplied frontend terminal output: npm run build completed (tsc -b && vite build, Vite built in 17.46 seconds); Vite started on localhost:5173. Chunk-size advisory is non-blocking. Frontend build now verified from supplied output.
 - Local browser connection could not reach the originating Windows browser. No login or dashboard API was executed by the agent. Added .agent/verification/dashboard_playwright_smoke.cjs, a local-only, isolated-test-DB-gated Playwright smoke script. It checks Master Admin global, Master selected tenant, Tenant Super Admin, response status/shape/thresholds/pagination/tenant identity, actual rendered rows, role and total count reconciliation. No test credentials in repository, no screenshots/output of private rows, no mail, no application code or DB changes. JavaScript syntax check (node --check) passed; browser execution pending owner/local connection. Empty role data is marked inconclusive, not pass. Use environment variables per local instructions; install Playwright outside project to avoid package-lock changes.
+
+## 10. Batch 01 — local Playwright result (PASS)
+
+- Owner ran `node .agent/verification/dashboard_playwright_smoke.cjs` from the Windows repository root on feature/report-management at dec527df1c931c15a7be99001d60ca8aa0a8f055, using locally supplied credentials and setting the script's isolated-DB acknowledgment. This is owner-supplied runtime evidence, not an independently inspected DB connection.
+- Master Admin login without client code: PASS. All Tenants, selected tenant and Tenant Super Admin scenarios: PASS. All nine Top/Low/Compliance endpoint requests returned HTTP 200, each with a page of 10 rows. Selected-tenant counts matched the Tenant Super Admin counts for all three endpoints. Global scope included additional low-performance rows and compliance groups. Compliance totals count role/designation groups, not employees. Test window was a complete prior calendar month. Exact customer/tenant counts and credentials are intentionally omitted from the repository.
+- Backend build/restart and frontend build independently reported by owner in the preceding checkpoint. Do not repeat this smoke until a relevant dashboard/scope change requires regression. Maven JUnit results, SQL correctness against raw data, performance timings and complete tenant/company/branch isolation are still pending; no release sign-off.
+- Next: the restricted RFID Location Configuration and historical ownership contract, followed by report-specific scope resolution and dynamic tower/rollup work. See `.agent/REPORT_LOCATION_CONFIG_DESIGN.md` and the review-only SQL files. No DDL, mapping assignment, application code change or production promotion in this checkpoint.
