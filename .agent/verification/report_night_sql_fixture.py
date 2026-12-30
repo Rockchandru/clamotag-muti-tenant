@@ -33,6 +33,9 @@ def sqlite_sql(sql):
     sql = sql.replace("BINARY UPPER(m.designation)", "UPPER(m.designation) COLLATE NOCASE")
     sql = re.sub(r"BINARY ([\w.]+|:\w+)", r"CAST(\1 AS BLOB)", sql)
     sql = sql.replace("TIMESTAMPDIFF(SECOND,", "TIMESTAMPDIFF('SECOND',")
+    # Order of encoded room tokens does not affect the existing Java formatter.
+    sql = sql.replace("GROUP_CONCAT(HEX(room_label) ORDER BY room_key SEPARATOR ',')", "GROUP_CONCAT(HEX(room_label), ',')")
+    sql = sql.replace("CHAR_LENGTH(", "LENGTH(")
     return sql
 
 
@@ -93,7 +96,7 @@ params = dict(tenantId=1, clientCode="SYNTH", companyId=10, branchId=100, locati
 
 
 def run(mode, **overrides):
-    return conn.execute(sqlite_sql(base + block(service, mode) + block(service, "PAGE")),
+    return conn.execute(sqlite_sql((base + block(service, mode) + block(service, "PAGE")).replace('""" + RULE_INTERVAL + """', block(service, "RULE_INTERVAL"))),
                         {**params, **overrides}).fetchall()
 
 
@@ -107,7 +110,7 @@ def reference(mode, employee):
     interval = 15 if employee == "E2" else 30
     for instants in rooms.values():
         ordered = sorted(instants)
-        if mode == "ACTUAL":
+        if mode in ("ACTUAL", "SHORT_ACTUAL"):
             result += sum(0 < (b-a).total_seconds() <= 43200 for a,b in zip(ordered[::2],ordered[1::2]))
         else:
             last_accepted = last_window = None
@@ -120,25 +123,37 @@ def reference(mode, employee):
     return result
 
 
-for mode in ("ACTUAL", "COLLAPSED"):
+for mode in ("SHORT_ACTUAL", "ACTUAL", "COLLAPSED"):
     rows = run(mode)
     assert all(r["total"] == 2 and r["complete"] == 1 for r in rows)
     assert {r["employee_id"] for r in rows} == {"E1","E2"}
-    assert {r["room_label"] for r in rows if r["employee_id"] == "E1"} == {"R","r"}
+    assert len(rows) == 2
     for r in rows:
+        decoded = {bytes.fromhex(token).decode("utf-8") for token in r["room_hex"].split(",")}
+        assert len(r["room_hex"]) == r["room_hex_length"]
+        assert decoded == ({"R","r"} if r["employee_id"] == "E1" else {"X"})
         assert r["total_punch"] == reference(mode, r["employee_id"]), (mode, dict(r))
         assert r["interval_minutes"] == (30 if r["employee_id"] == "E1" else 15)
     assert run(mode, limit=1)[0]["employee_id"] == "E2"
     second = run(mode, limit=1, offset=1)
-    assert len(second) == 2 and all(r["employee_id"] == "E1" for r in second)
+    assert len(second) == 2 and second[0]["row_no"] == 1 and second[1]["employee_id"] == "E1"
     empty = run(mode, offset=99)
-    assert len(empty) == 1 and empty[0]["total"] == 2 and empty[0]["location_id"] is None
-    assert run(mode, locationId=2)[0]["total"] == 0
-    assert run(mode, locationId=4)[0]["total"] == 0
+    assert len(empty) == 1 and empty[0]["total"] == 2 and empty[0]["row_no"] == 1
+    assert run(mode, locationId=2) == []
+    assert run(mode, locationId=4) == []
     assert run(mode, employeeSearch="E1", employeePrefix="E1%")[0]["total"] == 1
     assert run(mode, designationSearch="Nurse", designationPrefix="Nurse%")[0]["total"] == 1
-    assert run(mode, forExport=1, limit=1)[0]["location_id"] is None
+    assert len(run(mode, forExport=1, limit=1)) == 1
     assert run(mode, forExport=1, limit=1)[0]["total"] == 2
     assert run(mode, minPunches=999)[0]["total"] == 0
 
-print("PASS: extracted Night SQL ACTUAL/ALL parity with greedy reference, overnight bounds, duplicate/case-distinct rooms, effective rules, exclusion, scope, filters, employee-grain pages, empty sentinel and export cap (SQLite adaptation).")
+# Longer than 12-hour custom night: first 13-hour pair is rejected,
+# second minute-long pair is accepted. Short-window shortcut is not used here.
+add("LONG", "L", [day+" 06:00:00",day+" 19:00:00",next_day+" 02:00:00",next_day+" 02:01:00"])
+conn.execute("DELETE FROM main WHERE employee_no = 'LONG'")
+conn.executemany("INSERT INTO main VALUES (?,?,?,?,?,?,?,?,?)", raw[-4:])
+long_rows = run("ACTUAL", windowStart=day+" 06:00:00", windowEnd=next_day+" 05:00:00",
+                employeeSearch="LONG", employeePrefix="LONG%")
+assert len(long_rows) == 1 and long_rows[0]["total_punch"] == 1
+
+print("PASS: single-chain Night SQL short/long ACTUAL and ALL greedy parity, scopes, metadata, paging/count sentinel, encoded room length and export cap (SQLite adaptation).")

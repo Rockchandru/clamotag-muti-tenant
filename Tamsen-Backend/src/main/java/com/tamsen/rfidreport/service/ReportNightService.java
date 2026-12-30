@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Types;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -28,9 +29,8 @@ public class ReportNightService {
               AND (:locationId IS NULL OR m.id = :locationId)
             """;
 
-    // Use exact authorized source identity, plus the ordinary indexed source equality.
-    // A distinct location ID and binary trimmed employee/room key prevent grouping
-    // different owners or case-sensitive identifiers together.
+    // Single raw scan, with metadata selected by window functions before search.
+    // Stable binary employee/room keys preserve distinct identities.
     static final String BASE = """
             WITH RECURSIVE permitted AS (
             """ + PERMITTED + """
@@ -54,67 +54,84 @@ public class ReportNightService {
                   AND TIMESTAMP(e.date, e.time_from_device) < :windowEnd
                   AND TIME_TO_SEC(e.time_from_device) >= 0 AND TIME_TO_SEC(e.time_from_device) < 86400
                   AND e.employee_no IS NOT NULL AND TRIM(e.employee_no) <> ''
-            ), meta_ranked AS (
-                SELECT r.*,
-                       ROW_NUMBER() OVER (PARTITION BY location_id, employee_key
-                           ORDER BY CASE WHEN employee_name = '' THEN 1 ELSE 0 END, event_sec, sno) AS name_rank,
-                       ROW_NUMBER() OVER (PARTITION BY location_id, employee_key
-                           ORDER BY CASE WHEN designation = '' THEN 1 ELSE 0 END, event_sec, sno) AS dept_rank
-                FROM raw_events r
-            ), employee_meta AS (
-                SELECT location_id, employee_key, MIN(location) AS location, MIN(employee_label) AS employee_id,
-                       MAX(CASE WHEN name_rank = 1 THEN employee_name END) AS employee_name,
-                       MAX(CASE WHEN dept_rank = 1 THEN designation END) AS designation
-                FROM meta_ranked GROUP BY location_id, employee_key
-            ), configured AS (
-                SELECT m.*, CAST(GREATEST(1, COALESCE((
-                    SELECT d.interval_minutes FROM designation_interval_rules d
-                    WHERE m.designation <> ''
-                      AND LOWER(CONVERT(d.designation USING utf8mb4)) COLLATE utf8mb4_unicode_ci =
-                          LOWER(CONVERT(m.designation USING utf8mb4)) COLLATE utf8mb4_unicode_ci
-                      AND d.effective_date <= :nightDate
-                    ORDER BY d.effective_date DESC, d.rule_id DESC LIMIT 1
-                ), 30)) AS SIGNED) AS interval_minutes
-                FROM employee_meta m
-                WHERE (:employeeSearch = '' OR m.employee_id LIKE :employeePrefix ESCAPE '!'
+            ), tagged AS (
+                SELECT location_id, location, employee_key, employee_label, room_key, room_label, event_sec,
+                       FIRST_VALUE(employee_name) OVER (PARTITION BY location_id, employee_key
+                           ORDER BY CASE WHEN employee_name = '' THEN 1 ELSE 0 END, event_sec, sno) AS employee_name,
+                       FIRST_VALUE(designation) OVER (PARTITION BY location_id, employee_key
+                           ORDER BY CASE WHEN designation = '' THEN 1 ELSE 0 END, event_sec, sno) AS designation
+                FROM raw_events
+            ), filtered AS (
+                SELECT DISTINCT location_id, location, employee_key, employee_label, room_key, room_label,
+                       event_sec, employee_name, designation
+                FROM tagged m
+                WHERE (:employeeSearch = '' OR m.employee_label LIKE :employeePrefix ESCAPE '!'
                        OR m.employee_name LIKE :employeePrefix ESCAPE '!')
                   AND (:designationSearch = '' OR m.designation LIKE :designationPrefix ESCAPE '!')
                   AND (:hasExcluded = 0 OR BINARY UPPER(m.designation) NOT IN (:excluded))
-            ), distinct_punches AS (
-                SELECT r.location_id, r.employee_key, r.room_key, MIN(r.room_label) AS room_label,
-                       r.event_sec, c.interval_minutes
-                FROM raw_events r JOIN configured c ON c.location_id = r.location_id AND c.employee_key = r.employee_key
-                GROUP BY r.location_id, r.employee_key, r.room_key, r.event_sec, c.interval_minutes
-            ), numbered AS (
-                SELECT d.*, ROW_NUMBER() OVER (PARTITION BY location_id, employee_key, room_key ORDER BY event_sec) AS rn,
-                       LEAD(event_sec) OVER (PARTITION BY location_id, employee_key, room_key ORDER BY event_sec) AS next_sec,
-                       COUNT(*) OVER (PARTITION BY location_id, employee_key, room_key) AS total_events
-                FROM distinct_punches d
             )
             """;
 
-    // ACTUAL: pair distinct consecutive timestamps in each room, exactly as legacy.
-    static final String ACTUAL = """
+    static final String RULE_INTERVAL = """
+            CAST(GREATEST(1, COALESCE((
+                SELECT d.interval_minutes FROM designation_interval_rules d
+                WHERE m.designation <> ''
+                  AND LOWER(CONVERT(d.designation USING utf8mb4)) COLLATE utf8mb4_unicode_ci =
+                      LOWER(CONVERT(m.designation USING utf8mb4)) COLLATE utf8mb4_unicode_ci
+                  AND d.effective_date <= :nightDate
+                ORDER BY d.effective_date DESC, d.rule_id DESC LIMIT 1
+            ), 30)) AS SIGNED)
+            """;
+
+    // For windows at most 12 hours, every distinct ordered consecutive pair
+    // necessarily meets the old 12-hour gap rule. Count pairs directly without
+    // a per-room ROW_NUMBER/LEAD sort. Longer custom windows keep exact pairing.
+    static final String SHORT_ACTUAL = """
             , room_stats AS (
                 SELECT location_id, employee_key, room_key, MIN(room_label) AS room_label,
+                       MIN(location) AS location, MIN(employee_label) AS employee_id,
+                       MIN(employee_name) AS employee_name, MIN(designation) AS designation,
+                       FLOOR(COUNT(*) / 2) AS room_total, 1 AS complete
+                FROM filtered GROUP BY location_id, employee_key, room_key
+            )
+            """;
+
+    static final String ACTUAL = """
+            , numbered AS (
+                SELECT m.*, ROW_NUMBER() OVER (PARTITION BY location_id, employee_key, room_key ORDER BY event_sec) AS rn,
+                       LEAD(event_sec) OVER (PARTITION BY location_id, employee_key, room_key ORDER BY event_sec) AS next_sec
+                FROM filtered m
+            ), room_stats AS (
+                SELECT location_id, employee_key, room_key, MIN(room_label) AS room_label,
+                       MIN(location) AS location, MIN(employee_label) AS employee_id,
+                       MIN(employee_name) AS employee_name, MIN(designation) AS designation,
                        SUM(CASE WHEN MOD(rn, 2) = 1 AND next_sec - event_sec BETWEEN 1 AND 43200 THEN 1 ELSE 0 END) AS room_total,
                        1 AS complete
                 FROM numbered GROUP BY location_id, employee_key, room_key
             )
             """;
 
-    // ALL: carry both last accepted debounce timestamp and last interval window start.
-    // Comparing only adjacent raw events would change legacy greedy behavior.
-    // Per-room completion check refuses truncated recursive results (e.g. server recursion cap).
+    // ALL: preserve BOTH greedy timestamp state variables, rather than substituting
+    // adjacent-event gaps. Incomplete recursive walks fail closed.
     static final String COLLAPSED = """
-            , walk AS (
-                SELECT location_id, employee_key, room_key, room_label, rn, total_events,
+            , configured_events AS (
+                SELECT m.*,
+            """ + RULE_INTERVAL + """
+                AS interval_minutes FROM filtered m
+            ), numbered AS (
+                SELECT d.*, ROW_NUMBER() OVER (PARTITION BY location_id, employee_key, room_key ORDER BY event_sec) AS rn,
+                       COUNT(*) OVER (PARTITION BY location_id, employee_key, room_key) AS total_events
+                FROM configured_events d
+            ), walk AS (
+                SELECT location_id, employee_key, room_key, room_label, location, employee_label, employee_name, designation,
+                       rn, total_events,
                        CAST(event_sec AS SIGNED) AS last_accepted,
                        CAST(event_sec AS SIGNED) AS last_window,
                        CAST(1 AS SIGNED) AS added
                 FROM numbered WHERE rn = 1
                 UNION ALL
-                SELECT n.location_id, n.employee_key, n.room_key, n.room_label, n.rn, n.total_events,
+                SELECT n.location_id, n.employee_key, n.room_key, n.room_label, n.location, n.employee_label, n.employee_name, n.designation,
+                       n.rn, n.total_events,
                        CASE WHEN n.event_sec - w.last_accepted >= :debounce THEN n.event_sec ELSE w.last_accepted END,
                        CASE WHEN n.event_sec - w.last_accepted >= :debounce
                                   AND n.event_sec - w.last_window >= n.interval_minutes * 60
@@ -125,34 +142,41 @@ public class ReportNightService {
                     AND n.room_key = w.room_key AND n.rn = w.rn + 1
             ), room_stats AS (
                 SELECT location_id, employee_key, room_key, MIN(room_label) AS room_label,
+                       MIN(location) AS location, MIN(employee_label) AS employee_id,
+                       MIN(employee_name) AS employee_name, MIN(designation) AS designation,
                        SUM(added) AS room_total, CASE WHEN COUNT(*) = MAX(total_events) THEN 1 ELSE 0 END AS complete
                 FROM walk GROUP BY location_id, employee_key, room_key
             )
             """;
 
-    // Count and LIMIT/OFFSET at employee/location grain. Fetch room labels only
-    // for the selected page; an empty page keeps a count sentinel. No Java full-list slicing.
+    // One aggregate chain; do not re-reference raw/room CTEs for count,
+    // completeness, page and room labels (MariaDB can re-evaluate them).
+    // Each row carries a hex-encoded room list and the expected ASCII length.
+    // Never silently accept GROUP_CONCAT truncation or delimiters in room names.
     static final String PAGE = """
-            , eligible AS (
-                SELECT c.location_id, c.employee_key, c.location, c.employee_id, c.employee_name,
-                       c.designation, c.interval_minutes, SUM(r.room_total) AS total_punch
-                FROM configured c JOIN room_stats r ON r.location_id = c.location_id AND r.employee_key = c.employee_key
-                GROUP BY c.location_id, c.employee_key, c.location, c.employee_id, c.employee_name, c.designation, c.interval_minutes
-                HAVING SUM(r.room_total) >= :minPunches
-            ), totals AS (SELECT COUNT(*) AS total FROM eligible),
-            completeness AS (SELECT COALESCE(MIN(complete), 1) AS complete FROM room_stats),
-            paged AS (
-                SELECT * FROM eligible
-                WHERE (:forExport = 0 OR (SELECT total FROM totals) <= :limit)
-                ORDER BY total_punch, LOWER(location), LOWER(employee_name), location_id, employee_key
-                LIMIT :limit OFFSET :offset
+            , employee_rollup AS (
+                SELECT location_id, employee_key, MIN(location) AS location, MIN(employee_id) AS employee_id,
+                       MIN(employee_name) AS employee_name, MIN(designation) AS designation,
+                       SUM(room_total) AS total_punch, MIN(complete) AS complete,
+                       GROUP_CONCAT(HEX(room_label) ORDER BY room_key SEPARATOR ',') AS room_hex,
+                       SUM(CHAR_LENGTH(HEX(room_label))) + COUNT(*) - 1 AS room_hex_length
+                FROM room_stats GROUP BY location_id, employee_key
+            ), ranked AS (
+                SELECT e.*,
+                       SUM(CASE WHEN total_punch >= :minPunches THEN 1 ELSE 0 END) OVER () AS total,
+                       MIN(complete) OVER () AS complete_all,
+                       ROW_NUMBER() OVER (ORDER BY CASE WHEN total_punch >= :minPunches THEN 0 ELSE 1 END,
+                           total_punch, LOWER(location), LOWER(employee_name), location_id, employee_key) AS row_no
+                FROM employee_rollup e
             )
-            SELECT totals.total, completeness.complete, p.location_id, p.employee_id, p.location, p.employee_name,
-                   p.designation, p.interval_minutes, p.total_punch, r.room_label
-            FROM totals CROSS JOIN completeness
-            LEFT JOIN paged p ON 1 = 1
-            LEFT JOIN room_stats r ON r.location_id = p.location_id AND r.employee_key = p.employee_key
-            ORDER BY p.total_punch, LOWER(p.location), LOWER(p.employee_name), p.location_id, p.employee_key, r.room_key
+            SELECT m.total, m.complete_all AS complete, m.row_no, m.location_id, m.employee_id,
+                   m.location, m.employee_name, m.designation, m.total_punch, m.room_hex, m.room_hex_length,
+            """ + RULE_INTERVAL + """
+                AS interval_minutes
+            FROM ranked m
+            WHERE row_no = 1 OR (total_punch >= :minPunches AND row_no > :offset AND row_no <= :offset + :limit
+                   AND (:forExport = 0 OR total <= :limit))
+            ORDER BY row_no
             """;
 
     public record Filter(long tenantId, Long companyId, Long branchId, Long locationId,
@@ -161,15 +185,6 @@ public class ReportNightService {
                       String designation, String roomNumber, long expectedPunch, long totalPunch) {}
     public record Result(List<Row> rows, long total, int page, int size, LocalDate nightDate,
                          LocalDateTime windowStart, LocalDateTime windowEnd, String timeZone, String punchBasis) {}
-
-    private record Key(long locationId, String employeeId) {}
-    private static final class Entry {
-        long locationId;
-        String location, employeeId, employeeName, designation;
-        int interval;
-        long total;
-        final Set<String> rooms = new TreeSet<>();
-    }
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ReportLocationScopeService scopes;
@@ -239,9 +254,11 @@ public class ReportNightService {
             Long allowed = jdbc.queryForObject("SELECT COUNT(*) FROM (" + PERMITTED + ") p", p, Long.class);
             if (allowed == null || allowed != 1) throw denied("Location is not permitted for this night.");
         }
-        return jdbc.query(BASE + (all ? COLLAPSED : ACTUAL) + PAGE, p, rs -> {
-            long total = -1;
-            Map<Key, Entry> entries = new LinkedHashMap<>();
+        String calculation = all ? COLLAPSED
+                : Duration.between(w[0], w[1]).compareTo(Duration.ofHours(12)) <= 0 ? SHORT_ACTUAL : ACTUAL;
+        return jdbc.query(BASE + calculation + PAGE, p, rs -> {
+            long total = 0;
+            List<Row> rows = new ArrayList<>();
             while (rs.next()) {
                 total = rs.getLong("total");
                 if (rs.getInt("complete") != 1)
@@ -250,30 +267,31 @@ public class ReportNightService {
                 if (export && total > ReportTabularExportService.MAX_ROWS)
                     throw new CustomMessageException(HttpStatus.PAYLOAD_TOO_LARGE, "REPORT-EXPORT-413",
                             "Narrow filters to at most " + ReportTabularExportService.MAX_ROWS + " matching rows.");
-                long locationId = rs.getLong("location_id");
-                if (rs.wasNull()) continue;
-                String employeeId = rs.getString("employee_id");
-                Key key = new Key(locationId, employeeId);
-                Entry entry = entries.get(key);
-                if (entry == null) {
-                    entry = new Entry();
-                    entry.locationId = locationId;
-                    entry.location = rs.getString("location");
-                    entry.employeeId = employeeId;
-                    entry.employeeName = rs.getString("employee_name");
-                    entry.designation = rs.getString("designation");
-                    entry.interval = rs.getInt("interval_minutes");
-                    entry.total = rs.getLong("total_punch");
-                    entries.put(key, entry);
-                }
-                String room = rs.getString("room_label");
-                if (room != null) entry.rooms.add(room);
+                long rowNo = rs.getLong("row_no");
+                // The first ranked row is also a count/completeness sentinel.
+                if (rowNo <= (long) page * size || rowNo > (long) page * size + size || rowNo > total) continue;
+                String dept = rs.getString("designation");
+                rows.add(new Row(rs.getLong("location_id"), rs.getString("location"),
+                        rs.getString("employee_id"), rs.getString("employee_name"), dept,
+                        decodeRooms(rs.getString("room_hex"), rs.getLong("room_hex_length"), roomsPerLine),
+                        expected(dept, rs.getInt("interval_minutes"), minutes), rs.getLong("total_punch")));
             }
-            if (total < 0) throw new IllegalStateException("Night report count unavailable.");
-            List<Row> rows = entries.values().stream().map(e -> new Row(e.locationId, e.location, e.employeeId,
-                    e.employeeName, e.designation, RfidConsolidatedRow.formatRooms(e.rooms, roomsPerLine),
-                    expected(e.designation, e.interval, minutes), e.total)).toList();
             return new Result(rows, total, page, size, f.nightDate(), w[0], w[1], BUSINESS_ZONE.getId(), all ? "ALL" : "ACTUAL");
         });
+    }
+
+    static String decodeRooms(String encoded, long expectedLength, int perLine) {
+        if (encoded == null || encoded.length() != expectedLength)
+            throw new CustomMessageException(HttpStatus.SERVICE_UNAVAILABLE, "REPORT-NIGHT-503",
+                    "Night room list exceeded the database aggregation limit. Narrow filters or contact your administrator.");
+        Set<String> rooms = new TreeSet<>();
+        try {
+            for (String value : encoded.split(",", -1))
+                rooms.add(new String(HexFormat.of().parseHex(value), StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException ex) {
+            throw new CustomMessageException(HttpStatus.SERVICE_UNAVAILABLE, "REPORT-NIGHT-503",
+                    "Night room list is unavailable.");
+        }
+        return RfidConsolidatedRow.formatRooms(rooms, perLine);
     }
 }

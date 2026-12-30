@@ -81,12 +81,15 @@ class ReportNightServiceTest {
         when(rs.getString("designation")).thenReturn("Nurse");
         when(rs.getInt("interval_minutes")).thenReturn(30);
         when(rs.getLong("total_punch")).thenReturn(4L);
-        when(rs.getString("room_label")).thenReturn("B", "A");
+        when(rs.getLong("row_no")).thenReturn(1L, 26L);
+        when(rs.getString("room_hex")).thenReturn("42,41");
+        when(rs.getLong("room_hex_length")).thenReturn(5L);
         when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(ResultSetExtractor.class))).thenAnswer(i -> {
             String sql = i.getArgument(0);
             MapSqlParameterSource p = i.getArgument(1);
-            assertTrue(sql.contains("LIMIT :limit OFFSET :offset"));
-            assertTrue(sql.contains("MOD(rn, 2)"));
+            assertTrue(sql.contains("row_no > :offset AND row_no <= :offset + :limit"));
+            assertTrue(sql.contains("FLOOR(COUNT(*) / 2)"));
+            assertFalse(sql.contains("MOD(rn, 2)"));
             assertFalse(sql.contains("walk AS"));
             assertEquals(25L, p.getValue("offset"));
             assertEquals(10L, p.getValue("companyId"));
@@ -119,6 +122,29 @@ class ReportNightServiceTest {
         });
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, assertThrows(CustomMessageException.class,
                 () -> service("ALL").list(filter(null, day, ""), 0, 25)).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void customLongWindowKeepsExactPairGapRule() throws Exception {
+        setupScope();
+        when(legacy.window(day)).thenReturn(new LocalDateTime[]{day.atTime(6, 0), day.plusDays(1).atTime(5, 0)});
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.next()).thenReturn(false);
+        when(jdbc.query(anyString(), any(MapSqlParameterSource.class), any(ResultSetExtractor.class))).thenAnswer(i -> {
+            String sql = i.getArgument(0);
+            assertTrue(sql.contains("MOD(rn, 2)"));
+            assertFalse(sql.contains("FLOOR(COUNT(*) / 2)"));
+            return ((ResultSetExtractor<?>) i.getArgument(2)).extractData(rs);
+        });
+        assertEquals(0, service("ACTUAL").list(filter(null, day, ""), 0, 25).total());
+    }
+
+    @Test
+    void roomEncodingPreservesDelimitersAndRejectsTruncation() {
+        assertEquals("A,B, D", ReportNightService.decodeRooms("412C42,44", 9, 5));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, assertThrows(CustomMessageException.class,
+                () -> ReportNightService.decodeRooms("412C42", 9, 5)).getStatus());
     }
 
     @Test

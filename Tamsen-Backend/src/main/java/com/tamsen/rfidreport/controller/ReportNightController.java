@@ -11,6 +11,11 @@ import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,6 +25,7 @@ import java.util.List;
 @RequestMapping("/api/report-night")
 @PreAuthorize("isAuthenticated()")
 public class ReportNightController {
+    private static final Logger log = LoggerFactory.getLogger(ReportNightController.class);
     private final ReportNightService service;
     private final ReportTabularExportService exports;
 
@@ -75,6 +81,7 @@ public class ReportNightController {
     @ExceptionHandler({org.springframework.dao.QueryTimeoutException.class,
             org.springframework.transaction.TransactionTimedOutException.class})
     public ResponseEntity<Response> timeout(RuntimeException ex) {
+        log.warn("Night report timed out: {}", ex.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(new Response(504,
                 "REPORT-NIGHT-504", "Night report query timed out. Select a specific location or employee.",
                 LocalDateTime.now()));
@@ -82,7 +89,24 @@ public class ReportNightController {
 
     @ExceptionHandler(BadSqlGrammarException.class)
     public ResponseEntity<Response> schemaMismatch(BadSqlGrammarException ex) {
+        log.warn("Night report SQL incompatible: state={}, vendorCode={}", ex.getSQLException() == null ? null : ex.getSQLException().getSQLState(), ex.getSQLException() == null ? null : ex.getSQLException().getErrorCode());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Response(503,
                 "REPORT-NIGHT-503", "Night reporting schema is unavailable or incompatible.", LocalDateTime.now()));
+    }
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<Response> databaseFailure(DataAccessException ex) {
+        Throwable cause = ex;
+        for (int i = 0; cause != null && i < 20; i++, cause = cause.getCause()) {
+            if (cause instanceof SQLException sql) {
+                log.warn("Night report database failure: type={}, state={}, vendorCode={}",
+                        sql.getClass().getSimpleName(), sql.getSQLState(), sql.getErrorCode());
+                String state = sql.getSQLState();
+                if (sql instanceof SQLTimeoutException || "HYT00".equals(state) || "HYT01".equals(state)
+                        || "70100".equals(state) || sql.getErrorCode() == 1317 || sql.getErrorCode() == 1969)
+                    return timeout(ex);
+            }
+        }
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Response(503,
+                "REPORT-NIGHT-503", "Night report database query failed. Contact your administrator.", LocalDateTime.now()));
     }
 }
