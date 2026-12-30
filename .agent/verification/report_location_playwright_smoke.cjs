@@ -165,7 +165,7 @@ async function verifyExports(page, spec, expectedTotal) {
     const [response, download] = await Promise.all([
       waitApi(page, spec.api + "/export", "GET", u => u.searchParams.get("format") === format, 150000),
       page.waitForEvent("download", { timeout: 150000 }),
-      page.getByRole("button", { name: "Export all", exact: true }).click(),
+      page.locator("button").filter({ hasText: /^\s*Export all\s*$/ }).click(),
     ]);
     ensure(response.ok(), "Export HTTP " + response.status());
     const bytes = await response.body();
@@ -293,7 +293,7 @@ async function testReport(page, tenantId, master, spec, selected) {
     const tableCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: spec.prefix === "offline" ? "Offline rooms" : "Designation room visits", exact: true }) }).last();
     const [nextResponse] = await Promise.all([
       waitApi(page, spec.api, "GET", u => u.searchParams.get("page") === "1", 120000),
-      tableCard.getByRole("button", { name: "Next", exact: true }).click(),
+      tableCard.locator("button").filter({ hasText: /^\s*Next\s*$/ }).click(),
     ]);
     const next = await body(nextResponse, "Report second page");
     ensure(next.page === 1 && next.total === result.total && next.rows.length === Math.min(25, result.total - 25),

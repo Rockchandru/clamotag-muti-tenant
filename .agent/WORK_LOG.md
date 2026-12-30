@@ -102,3 +102,7 @@
 
 ## 2026-12-30 — Offline Apply selector correction
 - Owner focused run passed Master dashboard and five dynamic towers, then failed before click because the global exact accessible-name button locator was not unique/available. Scoped the smoke locator to the nearest form of the report date input and its single submit button, which avoids icon-generated accessible text or duplicate controls elsewhere. Actual cause of the accessible-name mismatch not established. Node syntax and synthetic DOM XPath/submit uniqueness checks PASS; Chromium execution in agent environment blocked by missing browser binary. Local Playwright rerun necessary to obtain HTTP/performance evidence. No application, database, or Assessment changes; no mapping write or release.
+
+## 2026-12-30 — Owner Offline Master runtime pass (empty-result case)
+- Owner Windows PowerShell `run_report_location_smoke.ps1 -OfflineOnly` on fea882e: Master landing/selector and five dynamic towers PASS; scoped report form valid/enabled and clicked; GET dispatched 56 ms; tenant/date/location matched; HTTP 200, 131 ms; page 0, total 0. No repeated mapping write. Actual browser verification of empty-result request PASS, nonempty data/Last Punch/paging/exports, restricted accounts, and MariaDB EXPLAIN still pending.
+- Proactive smoke-only text selector correction for icon-bearing Export all and scoped Next buttons before remaining read-only tenant/data tests; Node syntax PASS, browser runtime pending. No application/backend/database changes or release. Do not repeat the exact empty-case smoke.
