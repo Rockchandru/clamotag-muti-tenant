@@ -53,3 +53,7 @@ New ownership rows must be entered by an authorized operator with verified exact
 | Production | Not assigned | Final release manifest to be reconciled | Not approved / not executed |
 
 Owner's latest frontend console: Vite production build 14.87s, Vite v7.2.2 dev server ready in 326ms. No database migration, isolated runtime verification, backup restore or production deployment evidence supplied. Actual release changes will be refreshed before promotion.
+
+## 5. Isolated schema preflight checkpoint (owner console)
+
+Read-only REPORT_002 preflight on database `test` returned MariaDB 10.4.32, session time_zone SYSTEM, system time_zone Asia/Calcutta, schema default utf8 / utf8_general_ci. All requested ClamoTag table, column and index metadata queries returned zero rows. This establishes that `test` is not a usable copy of the required application schema; it does not establish that every unrelated table is absent or that the running Java app connects to test. No table created or modified. Do not apply the ownership candidate to this database before preparing a complete isolated application schema plus synthetic or sanitized designated test records, checking metadata again, confirming datasource isolation, and explicit isolated migration approval. No real customer/Assessment records should be copied into test; do not overwrite an existing test schema. Production rfid remains unmodified by this preflight.
