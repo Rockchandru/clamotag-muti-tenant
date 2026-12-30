@@ -225,8 +225,14 @@ async function testReport(page, tenantId, master, spec, selected) {
     console.log("PASS dynamic location/tower choices; returned tower page size", towers.rows.length);
   }
   stage = spec.name + " apply filters / report API";
-  const button = page.getByRole("button", { name: "Apply filters", exact: true });
-  ensure(await button.count() === 1, "Apply filters button not uniquely available");
+  // Target the submit control in the actual report form, not a global
+  // accessible-name match (icon fonts/other forms can alter that match).
+  const form = from.locator("xpath=ancestor::form[1]");
+  const button = form.locator('button[type="submit"]');
+  ensure(await form.count() === 1, "Report date input has no unique enclosing filter form");
+  const submitCount = await button.count();
+  ensure(submitCount === 1, "Expected one submit button in report filter form; found " + submitCount);
+  console.log("PASS report form submit control located");
   const formState = async () => {
     try {
       return await from.evaluate(el => {
