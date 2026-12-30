@@ -125,3 +125,7 @@
 ## 2026-12-31 — Owner optimized Night empty-result runtime PASS
 - Focused local Master and Tenant Night login/location/form/scope and configured ACTUAL window PASS; HTTP 200 317/419 ms, zero rows for both; Night cross-tenant denial 403 PASS. No mapping/other reports or exports repeated. Empty-date response only, not evidence of data-bearing timing improvement versus prior 93s failure.
 - Remaining one known populated night to verify actual calculated rows/paging/exports, restricted logins/row parity and target integration evidence. No application changes or release.
+
+## 2026-12-31 — Night data-bearing runtime PASS / Offline query-plan preparation
+- Focused owner Night smoke: Master HTTP 200 3589 ms, Tenant HTTP 200 3515 ms, both ACTUAL and 25/30 rows; second DB page, tenant cross-tenant denial 403, PDF/XLSX signatures and exact CSV record count PASS. No repeated mapping or other report tests. Actual legacy row parity, ALL-mode MariaDB, restricted roles and integration evidence pending.
+- Reviewed Offline history aggregate: cannot drop historical known-room/last-punch semantics or assume current room rollup equivalent. Added source-derived local read-only plain EXPLAIN script (session inputs only, no persistent changes, no actual report execution). Local plan pending before targeted optimization; no schema/application code changes. No release.
