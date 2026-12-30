@@ -385,6 +385,7 @@ function ScopedLocationConfig(scope: ScopeProps) {
           </div>
         </div>
         <div className="card-body">
+          <p className="small text-muted mb-3">For an existing UNMAPPED location, choose Configure, select its verified company and branch, and confirm the first verified date. Existing towers are reused. Unmapped locations are excluded from scoped reports.</p>
           <div className="d-flex flex-wrap gap-2 justify-content-between mb-3">
             <input className="form-control" style={{ maxWidth: 320 }} aria-label="Search locations" placeholder="Search source location prefix..."
               maxLength={100} value={search} onChange={e => { setPage(0); setSearch(e.target.value); }} />
@@ -456,7 +457,7 @@ export default function ReportLocationConfigPage() {
             <p className="text-muted mb-0">Map each RFID source location to its company, branch and configured towers.</p>
           </div>
         </div>
-        {isMasterAdmin && <MasterTenantSelector tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
+        {isMasterAdmin && <MasterTenantSelector tenantRequired tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
         {tenantId && clientCode ? <ScopedLocationConfig key={`${tenantId}:${clientCode}`} tenantId={tenantId} clientCode={clientCode} />
           : <div className="alert alert-info">{isMasterAdmin ? "Select a tenant to manage its RFID locations." : "Tenant session context is missing. Please log in again."}</div>}
       </div>

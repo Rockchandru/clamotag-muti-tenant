@@ -53,7 +53,7 @@ async function login(page, type) {
   const result = await response.json();
   ensure(result?.data?.userType === type, "Unexpected account role");
   ensure(Boolean(result?.data?.accessToken), "Login did not return a session");
-  await page.waitForURL(u => u.pathname === (master ? "/administration/hierarchy-overview" : "/index"), { timeout });
+  await page.waitForURL(u => u.pathname === "/index", { timeout });
 }
 
 const cards = {
@@ -132,14 +132,13 @@ async function main() {
     } catch { /* no logging of response content */ }
   });
   stage = "Master Admin login";
-  await login(master, "MASTERADMIN");
-  console.log("PASS Master Admin login");
-
-  stage = "Master Admin All Tenants dashboard";
   const [globalResponses] = await Promise.all([
     watchPerformance(master, null),
-    master.goto(new URL("/index", base).href),
+    login(master, "MASTERADMIN"),
   ]);
+  console.log("PASS Master Admin login and dashboard landing");
+
+  stage = "Master Admin All Tenants dashboard";
   const global = await verifyPerformance(master, globalResponses, "Master All Tenants", true);
   const selector = master.getByRole("combobox", { name: "Select tenant scope" });
   await selector.waitFor({ state: "visible", timeout });

@@ -78,3 +78,8 @@ Owner supplied `SHOW FULL TABLES FROM rfid` and complete native mysql-client `SH
 ## 8. Local isolated REPORT_002 migration checkpoint (2026-12-30)
 
 Owner supplied successful SHOW CREATE TABLE rfid.report_location_ownership (phpMyAdmin truncated DDL display) and SELECT COUNT(*) AS mapping_count FROM rfid.report_location_ownership = 0. This verifies the new table exists and is empty in local rfid; does not independently prove the full post-DDL constraint/index declaration or active backend connection. No old-table change, mapping/backfill or production operation requested or evidenced. Candidate creation is not to be repeated. Before runtime, confirm actual local JDBC datasource; startup schedulers may write. Temporarily enable configuration writes only for this isolated test with JVM option -Dreport.location-config.writes-enabled=true; remove it after local tests. Use verified existing source locations and actual company/branch/date; no inferred mapping; leave new tower list empty when existing towers suffice. Full post-DDL shape and production metadata/release approval still required before promotion.
+
+
+## 9. Dashboard landing and report scope UX
+
+No new DDL, index or data migration. Local ownership table still confirmed empty at last owner evidence. Local-only configuration write switch is distinct from profile/datasource; use explicit isolated run option, remove after checks. Added opt-in owner-confirmed UI mapping smoke for an existing source, no new master/towers or guessed ownership. No live mapping or browser runtime evidence yet (extension unavailable); local runner requires isolated datasource and email disabled. Production unchanged; release gates remain.

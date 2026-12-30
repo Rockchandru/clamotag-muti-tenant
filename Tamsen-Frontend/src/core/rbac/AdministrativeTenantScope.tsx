@@ -74,6 +74,7 @@ interface MasterTenantSelectorProps {
 	tenants: TenantOption[];
 	onChange: (tenantId: number | null) => void;
 	isLoading?: boolean;
+	tenantRequired?: boolean;
 }
 
 export const MasterTenantSelector = ({
@@ -81,6 +82,7 @@ export const MasterTenantSelector = ({
 	tenants,
 	onChange,
 	isLoading = false,
+	tenantRequired = false,
 }: MasterTenantSelectorProps) => {
 	const isMasterAdmin = useAppSelector((state) => state.auth.user?.userType === "MASTERADMIN");
 	if (!isMasterAdmin) return null;
@@ -89,8 +91,8 @@ export const MasterTenantSelector = ({
 		<div className="card border-primary-subtle mb-4">
 			<div className="card-body py-3 d-flex align-items-center gap-3 flex-wrap">
 				<div>
-					<div className="fw-semibold">MASTERADMIN tenant scope</div>
-					<small className="text-muted">Choose the tenant whose resources you want to manage.</small>
+					<div className="fw-semibold">{tenantRequired ? "Report tenant" : "MASTERADMIN tenant scope"}</div>
+					<small className="text-muted">{tenantRequired ? "Uses your selected dashboard tenant. Switch here when needed." : "Choose the tenant whose resources you want to manage."}</small>
 				</div>
 				<select
 					className="form-select ms-lg-auto"
@@ -100,7 +102,7 @@ export const MasterTenantSelector = ({
 					onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
 					aria-label="Select tenant scope"
 				>
-					<option value="">All Tenants</option>
+					<option value="">{tenantRequired ? "Select tenant" : "All Tenants"}</option>
 					{isLoading && <option disabled>Loading tenants...</option>}
 					{tenants.map((tenant) => {
 						const id = tenant.tenantId ?? tenant.id;

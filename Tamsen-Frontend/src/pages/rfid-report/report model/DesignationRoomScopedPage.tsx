@@ -322,7 +322,7 @@ export default function DesignationRoomScopedPage() {
         <h2 className="mb-1">Designation Room Report</h2>
         <p className="text-muted mb-0">Review employee room visits, expected punches and missing visits by designation.</p>
       </div>
-      {isMasterAdmin && <MasterTenantSelector tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
+      {isMasterAdmin && <MasterTenantSelector tenantRequired tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
       {user && tenantId && clientCode ? <ScopedDesignationReport key={actorKey + ":" + tenantId + ":" + clientCode}
         scope={{ tenantId, clientCode, actorKey, username: user.username,
           canSelectHierarchy: user.userType === "MASTERADMIN" || user.userType === "SUPERADMIN" }} />

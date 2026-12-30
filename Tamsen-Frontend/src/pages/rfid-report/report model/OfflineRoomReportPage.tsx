@@ -324,7 +324,7 @@ export default function OfflineRoomReportPage() {
         <h2 className="mb-1">Offline Room Report</h2>
         <p className="text-muted mb-0">Identify rooms without RFID reports in the selected period and review their last actual punch.</p>
       </div>
-      {isMasterAdmin && <MasterTenantSelector tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
+      {isMasterAdmin && <MasterTenantSelector tenantRequired tenantId={tenantId} tenants={activeTenants} onChange={selectTenant} isLoading={isLoadingTenants} />}
       {user && tenantId && clientCode ? <ScopedOfflineReport key={actorKey + ":" + tenantId + ":" + clientCode}
         scope={{ tenantId, clientCode, actorKey, username: user.username,
           canSelectHierarchy: user.userType === "MASTERADMIN" || user.userType === "SUPERADMIN" }} />

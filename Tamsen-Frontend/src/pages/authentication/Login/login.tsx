@@ -12,7 +12,6 @@ import nurseImg from "../../../assets/img/nurselogin/nurse-img.jpg";
 import ClamotagLogo from "../../../assets/img/clamotagLogo/clamotag-Lightmode.png"
 import "./login.scss";
 import {
-	getStoredAuth,
 	hasValidAccessToken,
 } from "../../../core/auth/authStorage";
 
@@ -125,14 +124,7 @@ const Login = () => {
 				toastId: TOAST_IDS.LOGIN_SUCCESS,
 			});
 
-			navigate(
-				loginData.userType === "MASTERADMIN"
-					? all_routes.hierarchyOverview
-					: all_routes.dashboard,
-				{
-					replace: true,
-				}
-			);
+			navigate(all_routes.dashboard, { replace: true });
 		} catch (error: any) {
 			const errorMessage =
 				error?.response?.data?.message ||
@@ -154,16 +146,7 @@ const Login = () => {
 
 	useEffect(() => {
 		if (hasValidAccessToken()) {
-			const storedAuth = getStoredAuth();
-
-			navigate(
-				storedAuth?.userType === "MASTERADMIN"
-					? all_routes.hierarchyOverview
-					: all_routes.dashboard,
-				{
-					replace: true,
-				}
-			);
+			navigate(all_routes.dashboard, { replace: true });
 		}
 	}, [navigate]);
 
