@@ -69,7 +69,9 @@ const Dashboard = () => {
 
   /* ---------------- Location ---------------------------- */
 
-  const [selectLoction, setSelectLoction] = useState<string>("");
+  const performanceScopeKey = `${scopedTenantId ?? "all"}:${clientCode ?? ""}`;
+  const [performanceSelection, setPerformanceSelection] = useState({ scope: performanceScopeKey, location: "All" });
+  const selectLoction = performanceSelection.scope === performanceScopeKey ? performanceSelection.location : "All";
   const [fromDate, setFromDate] = useState<string>(dayjs().subtract(1, "month").startOf("month").format("YYYY-MM-DD"));
 
   const [toDate, setToDate] = useState<string>(dayjs().subtract(1, "month").endOf("month").format("YYYY-MM-DD"));
@@ -897,13 +899,13 @@ const Dashboard = () => {
                   }}
                   options={[
                    
-                    ...(Authloctions ?? []).map((location) => ({
+                    ...Array.from(new Set(["All", ...(Authloctions ?? []).filter((location) => location.toLowerCase() !== "all")])).map((location) => ({
                       value: location,
                       label: location,
                     })),
                   ]}
                   onChange={(value) => {
-                    setSelectLoction(value?.value ?? "");
+                    setPerformanceSelection({ scope: performanceScopeKey, location: value?.value ?? "All" });
                   }}
                 />
               </div>
@@ -938,6 +940,7 @@ const Dashboard = () => {
             <div className="row g-3">
               <div className="col-12 col-md-6 col-xxl-4">
                 <TopPerformersStaff
+                  key={performanceScopeKey}
                   location={performanceLocation}
                   fromDate={fromDate}
                   toDate={toDate}
@@ -947,6 +950,7 @@ const Dashboard = () => {
 
               <div className="col-12 col-md-6 col-xxl-4">
                 <LowPerformersStaff
+                  key={performanceScopeKey}
                   location={performanceLocation}
                   fromDate={fromDate}
                   toDate={toDate}
@@ -956,6 +960,7 @@ const Dashboard = () => {
 
               <div className="col-12 col-md-7 col-lg-6  col-xxl-4">
                 <StaffRollCompliance
+                  key={performanceScopeKey}
                   location={performanceLocation}
                   fromDate={fromDate}
                   toDate={toDate}

@@ -1,6 +1,7 @@
 package com.tamsen.rfidreport.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
  * DTO for Top / Low Performing Staff API response.
@@ -13,6 +14,7 @@ public class StaffPerformanceDTO {
 
     private int rank;
     private String employeeNo;
+    private String clientCode;
     private String name;
     private String designation;
     private String location;
@@ -56,6 +58,10 @@ public class StaffPerformanceDTO {
 
     public String getEmployeeNo() { return employeeNo; }
     public void setEmployeeNo(String v) { this.employeeNo = v; }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getClientCode() { return clientCode; }
+    public void setClientCode(String v) { this.clientCode = v; }
 
     public String getName() { return name; }
     public void setName(String v) { this.name = v; }

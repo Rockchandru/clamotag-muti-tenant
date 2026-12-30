@@ -1,12 +1,12 @@
 package com.tamsen.rfidreport.controller;
 
-import com.tamsen.rfidreport.config.JwtUtil;
 import com.tamsen.rfidreport.config.TenantContext;
 import com.tamsen.rfidreport.config.TenantScope;
 import com.tamsen.rfidreport.dto.PagedResponse;
 import com.tamsen.rfidreport.dto.StaffPerformanceDTO;
+import com.tamsen.rfidreport.dto.RoleComplianceDTO;
+import com.tamsen.rfidreport.service.MasterDashboardPerformanceService;
 import com.tamsen.rfidreport.service.PerformanceService;
-import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,133 +15,105 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
 
 import java.time.LocalDate;
-import java.util.Collections;
-import java.util.Map;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
-/**
- * PHASE-1 SCOPE SAFETY — performance controller boundary.
- *
- * MASTERADMIN with no selected client (GLOBAL scope) must be short-circuited
- * into an empty paginated 200 BEFORE the service is ever called, so the
- * unscoped raw Main query is never scheduled.
- */
 @ExtendWith(MockitoExtension.class)
 class PerformanceControllerScopeTest {
-
     @Mock private PerformanceService performanceService;
-    @Mock private JwtUtil jwtUtil;
+    @Mock private MasterDashboardPerformanceService masterPerformanceService;
     @InjectMocks private PerformanceController controller;
 
-    @Mock private Authentication authentication;
-    @Mock private HttpServletRequest request;
+    private final LocalDate to = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+    private final LocalDate from = to.minusDays(29);
 
-    private final LocalDate from = LocalDate.of(2026, 5, 1);
-    private final LocalDate to   = LocalDate.of(2026, 5, 30);
+    @AfterEach void clearContext() { TenantContext.clear(); }
 
-    @AfterEach
-    void clearContext() {
-        TenantContext.clear();
-    }
-
-    // CASE A: MASTERADMIN, no selected client (null/blank) → empty 200, no service call
-    @Test
-    void masterGlobalScopeTopReturnsEmptyPageAndSkipsService() {
+    private void masterGlobal() {
         TenantContext.setMasterAdmin(true);
         TenantContext.setTenantScope(TenantScope.global());
-        when(authentication.getDetails()).thenReturn(Map.of("clientCode", ""));
-        when(request.getAttribute("clientCode")).thenReturn("");
-
-        ResponseEntity<?> r = controller.getTopPerformingStaff(
-                authentication, request, from, to, null, null, 1, 10);
-
-        assertEquals(HttpStatus.OK, r.getStatusCode());
-        PagedResponse<?> body = (PagedResponse<?>) r.getBody();
-        assertNotNull(body);
-        assertEquals(0, body.getTotalRecords());
-        assertTrue(body.getData().isEmpty());
-        verify(performanceService, never()).getTopPerformingStaff(any(), any(), any(), any(), anyInt(), anyInt());
     }
 
-    // CASE A on LOW endpoint
-    @Test
-    void masterGlobalScopeLowReturnsEmptyPageAndSkipsService() {
+    private <T> PagedResponse<T> result(List<T> data) {
+        return new PagedResponse<>(from.toString(), to.toString(), "ALL", 1, 10,
+                data.size(), new PagedResponse.OverallSummary(), data);
+    }
+
+    @Test void masterGlobalTopUsesOnlyDedicatedRollupPath() {
+        masterGlobal();
+        var expected = result(List.of(new StaffPerformanceDTO()));
+        when(masterPerformanceService.staff(from, to, null, 1, 10, true)).thenReturn(expected);
+        ResponseEntity<?> r = controller.getTopPerformingStaff(null, null, from, to, "All", null, 1, 10);
+        assertEquals(HttpStatus.OK, r.getStatusCode());
+        assertSame(expected, r.getBody());
+        verifyNoInteractions(performanceService);
+    }
+
+    @Test void masterGlobalLowUsesOnlyDedicatedRollupPath() {
+        masterGlobal();
+        var expected = result(List.of(new StaffPerformanceDTO()));
+        when(masterPerformanceService.staff(from, to, "SITE-X", 1, 10, false)).thenReturn(expected);
+        ResponseEntity<?> r = controller.getLowPerformingStaff(null, null, from, to, "SITE-X", null, 1, 10);
+        assertEquals(HttpStatus.OK, r.getStatusCode());
+        assertSame(expected, r.getBody());
+        verifyNoInteractions(performanceService);
+    }
+
+    @Test void masterGlobalComplianceUsesOnlyDedicatedRollupPath() {
+        masterGlobal();
+        var expected = result(List.of(new RoleComplianceDTO()));
+        when(masterPerformanceService.compliance(from, to, null, 1, 10)).thenReturn(expected);
+        ResponseEntity<?> r = controller.getRoleCompliance(null, null, from, to, null, null, 1, 10);
+        assertEquals(HttpStatus.OK, r.getStatusCode());
+        assertSame(expected, r.getBody());
+        verifyNoInteractions(performanceService);
+    }
+
+    @Test void masterSelectedTenantKeepsExistingScopedService() {
         TenantContext.setMasterAdmin(true);
+        TenantContext.setTenantScope(TenantScope.client("TEST-A", 1L));
+        var expected = result(List.<StaffPerformanceDTO>of());
+        when(performanceService.getTopPerformingStaff(from, to, null, "TEST-A", 1, 10)).thenReturn(expected);
+        ResponseEntity<?> r = controller.getTopPerformingStaff(null, null, from, to, null, null, 1, 10);
+        assertEquals(HttpStatus.OK, r.getStatusCode());
+        assertSame(expected, r.getBody());
+        verifyNoInteractions(masterPerformanceService);
+    }
+
+    @Test void tenantUsesOwnClientScopeAndExistingService() {
+        TenantContext.setTenantScope(TenantScope.client("TEST-A", 1L));
+        var expected = result(List.<RoleComplianceDTO>of());
+        when(performanceService.getRoleCompliance(from, to, "SITE-X", "TEST-A", 2, 10)).thenReturn(expected);
+        ResponseEntity<?> r = controller.getRoleCompliance(null, null, from, to, "SITE-X", "TEST-A", 2, 10);
+        assertEquals(HttpStatus.OK, r.getStatusCode());
+        assertSame(expected, r.getBody());
+        verifyNoInteractions(masterPerformanceService);
+    }
+
+    @Test void tenantCannotOverrideClientOrUseGlobalScope() {
+        TenantContext.setTenantScope(TenantScope.client("TEST-A", 1L));
+        assertEquals(HttpStatus.FORBIDDEN, controller.getTopPerformingStaff(
+                null, null, from, to, null, "TEST-B", 1, 10).getStatusCode());
         TenantContext.setTenantScope(TenantScope.global());
-        when(authentication.getDetails()).thenReturn(java.util.Collections.singletonMap("clientCode", null));
-        when(request.getAttribute("clientCode")).thenReturn("");
-
-        ResponseEntity<?> r = controller.getLowPerformingStaff(
-                authentication, request, from, to, null, null, 1, 10);
-
-        assertEquals(HttpStatus.OK, r.getStatusCode());
-        PagedResponse<?> body = (PagedResponse<?>) r.getBody();
-        assertNotNull(body);
-        assertEquals(0, body.getTotalRecords());
-        verify(performanceService, never()).getLowPerformingStaff(any(), any(), any(), any(), anyInt(), anyInt());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getLowPerformingStaff(
+                null, null, from, to, null, null, 1, 10).getStatusCode());
+        verifyNoInteractions(performanceService, masterPerformanceService);
     }
 
-    // CASE A on COMPLIANCE endpoint
-    @Test
-    void masterGlobalScopeComplianceReturnsEmptyPageAndSkipsService() {
-        TenantContext.setMasterAdmin(true);
-        TenantContext.setTenantScope(TenantScope.global());
-        when(authentication.getDetails()).thenReturn(Map.of("client_code", ""));
-        when(request.getAttribute("clientCode")).thenReturn("");
-
-        ResponseEntity<?> r = controller.getRoleCompliance(
-                authentication, request, from, to, null, null, 1, 10);
-
-        assertEquals(HttpStatus.OK, r.getStatusCode());
-        PagedResponse<?> body = (PagedResponse<?>) r.getBody();
-        assertNotNull(body);
-        assertEquals(0, body.getTotalRecords());
-        verify(performanceService, never()).getRoleCompliance(any(), any(), any(), any(), anyInt(), anyInt());
+    @Test void globalQueryParameterCannotChangeAuthenticatedScope() {
+        masterGlobal();
+        assertEquals(HttpStatus.FORBIDDEN, controller.getTopPerformingStaff(
+                null, null, from, to, null, "TEST-A", 1, 10).getStatusCode());
+        verifyNoInteractions(performanceService, masterPerformanceService);
     }
 
-    // CASE C: MASTERADMIN with a valid selected client → scoped service call
-    @Test
-    void masterWithSelectedClientCallsServiceScoped() {
-        TenantContext.setMasterAdmin(true);
-        TenantContext.setTenantScope(TenantScope.client("1001", 1L));
-        when(authentication.getDetails()).thenReturn(Map.of("clientCode", "1001"));
-        when(request.getAttribute("clientCode")).thenReturn("1001");
-
-        PagedResponse<StaffPerformanceDTO> expected = new PagedResponse<>(
-                "2026-05-01", "2026-05-30", "ALL", 1, 10, 0L,
-                new PagedResponse.OverallSummary(), Collections.emptyList());
-        when(performanceService.getTopPerformingStaff(from, to, null, "1001", 1, 10))
-                .thenReturn(expected);
-
-        ResponseEntity<?> r = controller.getTopPerformingStaff(
-                authentication, request, from, to, null, null, 1, 10);
-
-        assertEquals(HttpStatus.OK, r.getStatusCode());
-        verify(performanceService).getTopPerformingStaff(from, to, null, "1001", 1, 10);
-    }
-
-    // Non-master with no resolvable client → existing 401 contract preserved
-    @Test
-    void nonMasterWithoutClientStill401() {
-        TenantContext.setTenantScope(TenantScope.client("1001", 1L));
-        when(authentication.getDetails()).thenReturn(Map.of("clientCode", ""));
-        when(request.getAttribute("clientCode")).thenReturn("");
-
-        ResponseEntity<?> r = controller.getRoleCompliance(
-                authentication, request, from, to, null, null, 1, 10);
-
-        assertEquals(HttpStatus.UNAUTHORIZED, r.getStatusCode());
-        verify(performanceService, never()).getRoleCompliance(any(), any(), any(), any(), anyInt(), anyInt());
+    @Test void missingScopeIsUnauthorized() {
+        assertEquals(HttpStatus.UNAUTHORIZED, controller.getRoleCompliance(
+                null, null, from, to, null, null, 1, 10).getStatusCode());
+        verifyNoInteractions(performanceService, masterPerformanceService);
     }
 }

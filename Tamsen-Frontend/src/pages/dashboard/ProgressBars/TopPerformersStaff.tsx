@@ -1,6 +1,6 @@
 import { TeamOutlined } from "@ant-design/icons";
 import { Skeleton, Spin } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../../../api";
 
 type Props = {
@@ -13,6 +13,7 @@ type Props = {
 interface StaffData {
 	rank: number;
 	employeeNo: string;
+	clientCode?: string;
 	name: string;
 	designation: string;
 	location: string;
@@ -29,6 +30,8 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 	const [staffList, setStaffList] = useState<StaffData[]>([]);
 	const [showModal, setShowModal] = useState(false);
 	const [tableLoading, setTableLoading] = useState(false);
+	const [loadError, setLoadError] = useState(false);
+	const requestRef = useRef<AbortController | null>(null);
 	// Pagination
 	const [page, setPage] = useState(1);
 	const [totalPages, setTotalPages] = useState(1);
@@ -36,7 +39,8 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 	/* ---------------- API CALLS ---------------- */
 
 	useEffect(() => {
-		fetchTopPerformersList(1);
+		void fetchTopPerformersList(1);
+		return () => requestRef.current?.abort();
 
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [location, fromDate, toDate, clientCode]);
@@ -44,28 +48,34 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 	/* ---------------- MODAL LIST ---------------- */
 
 	async function fetchTopPerformersList(currentPage = 1) {
+		requestRef.current?.abort();
+		const controller = new AbortController();
+		requestRef.current = controller;
 		setTableLoading(true);
+		setLoadError(false);
 		try {
 			const response = await api.get("/performance/top", {
+				signal: controller.signal,
 				params: {
-					from: fromDate,
-					to: toDate,
+					from: fromDate || undefined,
+					to: toDate || undefined,
 					location: location || "",
 					page: currentPage,
 					pageSize: 10,
 				},
 			});
-
+			if (controller.signal.aborted) return;
 			setStaffList(response?.data?.data || []);
 			setTotalPages(response?.data?.totalPages || 1);
 			setPage(response?.data?.page || 1);
-		} catch (err) {
-			console.log("🚀 ~ fetchTopPerformersList ~ err:", err);
+		} catch {
+			if (controller.signal.aborted) return;
+			setLoadError(true);
 			setStaffList([]);
 			setTotalPages(1);
 			setPage(1);
 		} finally {
-			setTableLoading(false);
+			if (!controller.signal.aborted) setTableLoading(false);
 		}
 	}
 
@@ -106,16 +116,16 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 						minHeight: "160px",
 					}}
 				>
-					<TeamOutlined /> No Top Performing Staff Found
+					<TeamOutlined /> {loadError ? "Unable to load performance" : "No Top Performing Staff Found"}
 				</div>
 			) : (
 				<div className="d-flex gap-3 flex-column">
 					{staffList.slice(0, 5).map((data) => (
-						<div key={data.employeeNo} className="d-flex align-items-center gap-3">
+						<div key={`${data.clientCode ?? clientCode ?? ""}:${data.employeeNo}`} className="d-flex align-items-center gap-3">
 							{/* NAME */}
 
 							<span
-								title={data.name}
+								title={data.clientCode ? `${data.name} (${data.clientCode})` : data.name}
 								className="fw-medium fs-12 text-nowrap text-truncate"
 								style={{
 									width: "90px",
@@ -242,7 +252,7 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 															className="d-flex align-items-center justify-content-center gap-2"
 														>
 															<TeamOutlined />
-															No Top Performing Staff Found
+															{loadError ? "Unable to load performance" : "No Top Performing Staff Found"}
 														</div>
 													</td>
 												</tr>
@@ -268,7 +278,7 @@ const TopPerformersStaff = ({ location, fromDate, toDate, clientCode }: Props) =
 															</div>
 														</td>
 
-														<td>{data.location}</td>
+														<td>{data.location}{data.clientCode ? ` (${data.clientCode})` : ""}</td>
 
 														<td>
 															<div className="d-flex align-items-center gap-2">

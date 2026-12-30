@@ -16,7 +16,7 @@ Read this file first in every coding session. Then read only relevant sections o
 Repository: Rockchandru/clamotag-muti-tenant. Windows workspace: D:\Final Restructure\Clamatog.
 - main = approved production baseline; staging = integration/QA/UAT; dev = development integration.
 - New module branches originate from up-to-date dev. Existing feature branches: feature/device-management, feature/report-management, feature/email-management. Do not mix module changes.
-- Owner authorized the agent to write to dev only. Read other branches as needed, but do not commit/push to feature branches, staging or main without separately confirmed authorization. Owner may do feature development locally. For shared setup docs, dev-only commit is permitted. Do not change repository permissions or branch rules automatically.
+- Owner explicitly authorized the agent to commit/push approved Report Management V2 implementation on feature/report-management only. Existing dev permission for setup documentation is separate; do not commit implementation to dev, other feature branches, staging or main without separate authorization. Owner may do feature development locally. For shared setup docs, dev-only commit is permitted. Do not change repository permissions or branch rules automatically.
 - Before a write: verify branch, HEAD, clean working tree and remote, inspect diff and protected paths. Never switch away from uncommitted work; never force-push, reset or mass stage unrelated files.
 - For approved feature implementation on an authorized feature branch: review changes, targeted tests, then explicit file staging, commit and push. Promote feature -> dev -> staging -> main via reviewed PRs; no direct release/automatic deployment. No merge or deployment until approved, build and runtime verification evidence recorded.
 - Common context files on dev must be synchronized into feature branches by the owner or separately authorized merge; do not assume branches inherit later commits.
@@ -34,4 +34,4 @@ Repository: Rockchandru/clamotag-muti-tenant. Windows workspace: D:\Final Restru
 
 ## Current focus
 
-Report Management is the active module (`feature/report-management`); new requirements and design are not yet approved. Device and Email feature branches remain separate. Keep the Assessment System intact. Current baseline and limitations are recorded under `.agent/`.
+Report Management is the active module (`feature/report-management`); Report V2 requirements and Master Admin global performance direction are approved; implementation status and remaining verification gates are in .agent/REPORT_IMPLEMENTATION_STATUS.md. Device and Email feature branches remain separate. Keep the Assessment System intact. Current baseline and limitations are recorded under `.agent/`.

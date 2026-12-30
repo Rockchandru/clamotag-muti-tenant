@@ -1,12 +1,11 @@
 package com.tamsen.rfidreport.controller;
 
-import com.tamsen.rfidreport.config.JwtUtil;
 import com.tamsen.rfidreport.config.TenantContext;
-import com.tamsen.rfidreport.dto.PagedResponse;
-import com.tamsen.rfidreport.dto.RoleComplianceDTO;
-import com.tamsen.rfidreport.dto.StaffPerformanceDTO;
+import com.tamsen.rfidreport.config.TenantScope;
+import com.tamsen.rfidreport.exception.CustomMessageException;
+import com.tamsen.rfidreport.service.MasterDashboardPerformanceService;
 import com.tamsen.rfidreport.service.PerformanceService;
-
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,329 +15,128 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.List;
 import java.util.Map;
 
 /**
- * PerformanceController — clientCode resolved exactly like tower-report / employee-report.
- *
- * FIX: frontend sends clientCode="" or omits it entirely → was passed as null
- *      → DB query fetched ALL clients (full table scan, 23 s, OOM).
- *
- * Resolution order (identical to existing getTowerReport / getEmployeeReport):
- *   1. Request param ?clientCode=  (non-blank)
- *   2. authentication.getDetails() → String or Map("clientCode")
- *   3. request.getAttribute("clientCode")   ← set by JwtAuthFilter
- *   4. request.getHeader("X-Client-Code")
- *   5. jwtUtil.getClientCode(Bearer token)
- *   6. null → PerformanceService guard returns empty (never full-table scan)
- *
- * No endpoint URLs, params, defaults, validation, or response shapes changed.
+ * Dashboard performance reads. The existing authenticated tenant scope is authoritative.
+ * Only global Master Admin requests use the separate bounded daily-rollup aggregation.
  */
 @RestController
 @RequestMapping("/api/performance")
 public class PerformanceController {
-
     private static final Logger log = LoggerFactory.getLogger(PerformanceController.class);
-
     @Autowired private PerformanceService performanceService;
-    @Autowired private JwtUtil jwtUtil;
-
-    // =========================================================================
-    //  1. TOP PERFORMING STAFF
-    // =========================================================================
+    @Autowired private MasterDashboardPerformanceService masterPerformanceService;
 
     @GetMapping("/top")
     public ResponseEntity<?> getTopPerformingStaff(
-            Authentication authentication,
-            HttpServletRequest request,
-
+            Authentication authentication, HttpServletRequest request,
             @RequestParam(value = "from", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-
             @RequestParam(value = "to", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-
-            @RequestParam(value = "location",   required = false) String location,
+            @RequestParam(value = "location", required = false) String location,
             @RequestParam(value = "clientCode", required = false) String clientCode,
-
-            @RequestParam(value = "page",     defaultValue = "1")  int page,
+            @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "pageSize", defaultValue = "10") int pageSize) {
-
-        long start = System.currentTimeMillis();
-        try {
-            String resolvedClient = resolveClientCode(clientCode, authentication, request);
-            if (resolvedClient == null && !TenantContext.isMasterAdmin()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Missing client code in token"));
-            }
-
-            LocalDate f = resolveFrom(from);
-            LocalDate t = resolveTo(to);
-            validateRange(f, t);
-            page     = Math.max(1, page);
-            pageSize = Math.max(0, pageSize);
-
-            // PHASE-1 SCOPE SAFETY GUARD: MASTERADMIN with no selected client =
-            // GLOBAL scope (TenantContext.isGlobalScope() / resolvedClient == null).
-            // Without a client filter the raw Main scan covers ALL tenants (55-75 s).
-            // Per the approved design we return an EMPTY paginated response (200)
-            // instead — it preserves the PagedResponse contract and the frontend
-            // renders its normal empty state. Service layer has the same guard.
-            if (resolvedClient == null && TenantContext.isGlobalScope()) {
-                log.warn("GLOBAL scope (MASTERADMIN, no selected client) → returning empty TOP response "
-                        + "(from={} to={} loc={}) to prevent unscoped Main scan", f, t, location);
-                return ResponseEntity.ok(
-                            emptyPagedResponse(f, t, location, page, pageSize));
-            }
-
-            PagedResponse<StaffPerformanceDTO> result =
-                    performanceService.getTopPerformingStaff(
-                            f, t, blankToNull(location), resolvedClient, page, pageSize);
-
-            log.info("TOP completed in {}ms (from={} to={} loc={} client={} page={} size={})",
-                    System.currentTimeMillis() - start, f, t, location, resolvedClient, page, pageSize);
-
-            return ResponseEntity.ok(result);
-
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
-        } catch (Exception ex) {
-            log.error("TOP failed after {}ms: {}", System.currentTimeMillis() - start, ex.getMessage(), ex);
-            return ResponseEntity.internalServerError()
-                    .body(Map.of("error", "Failed to compute top performers"));
-        }
+        return read(View.TOP, from, to, location, clientCode, page, pageSize);
     }
-
-    // =========================================================================
-    //  2. LOW PERFORMING STAFF
-    // =========================================================================
 
     @GetMapping("/low")
     public ResponseEntity<?> getLowPerformingStaff(
-            Authentication authentication,
-            HttpServletRequest request,
-
+            Authentication authentication, HttpServletRequest request,
             @RequestParam(value = "from", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-
             @RequestParam(value = "to", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-
-            @RequestParam(value = "location",   required = false) String location,
+            @RequestParam(value = "location", required = false) String location,
             @RequestParam(value = "clientCode", required = false) String clientCode,
-
-            @RequestParam(value = "page",     defaultValue = "1")  int page,
+            @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "pageSize", defaultValue = "10") int pageSize) {
-
-        long start = System.currentTimeMillis();
-        try {
-            String resolvedClient = resolveClientCode(clientCode, authentication, request);
-            if (resolvedClient == null && !TenantContext.isMasterAdmin()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Missing client code in token"));
-            }
-
-            LocalDate f = resolveFrom(from);
-            LocalDate t = resolveTo(to);
-            validateRange(f, t);
-            page     = Math.max(1, page);
-            pageSize = Math.max(0, pageSize);
-
-            // PHASE-1 SCOPE SAFETY GUARD — see getTopPerformingStaff for rationale.
-            if (resolvedClient == null && TenantContext.isGlobalScope()) {
-                log.warn("GLOBAL scope (MASTERADMIN, no selected client) → returning empty LOW response "
-                        + "(from={} to={} loc={}) to prevent unscoped Main scan", f, t, location);
-                return ResponseEntity.ok(
-                        emptyPagedResponse(f, t, location, page, pageSize));
-            }
-
-            PagedResponse<StaffPerformanceDTO> result =
-                    performanceService.getLowPerformingStaff(
-                            f, t, blankToNull(location), resolvedClient, page, pageSize);
-
-            log.info("LOW completed in {}ms (from={} to={} loc={} client={} page={} size={})",
-                    System.currentTimeMillis() - start, f, t, location, resolvedClient, page, pageSize);
-
-            return ResponseEntity.ok(result);
-
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
-        } catch (Exception ex) {
-            log.error("LOW failed after {}ms: {}", System.currentTimeMillis() - start, ex.getMessage(), ex);
-            return ResponseEntity.internalServerError()
-                    .body(Map.of("error", "Failed to compute low performers"));
-        }
+        return read(View.LOW, from, to, location, clientCode, page, pageSize);
     }
-
-    // =========================================================================
-    //  3. ROLE COMPLIANCE
-    // =========================================================================
 
     @GetMapping("/compliance")
     public ResponseEntity<?> getRoleCompliance(
-            Authentication authentication,
-            HttpServletRequest request,
-
+            Authentication authentication, HttpServletRequest request,
             @RequestParam(value = "from", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-
             @RequestParam(value = "to", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-
-            @RequestParam(value = "location",   required = false) String location,
+            @RequestParam(value = "location", required = false) String location,
             @RequestParam(value = "clientCode", required = false) String clientCode,
-
-            @RequestParam(value = "page",     defaultValue = "1")  int page,
+            @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "pageSize", defaultValue = "10") int pageSize) {
+        return read(View.COMPLIANCE, from, to, location, clientCode, page, pageSize);
+    }
 
-        long start = System.currentTimeMillis();
+    private enum View { TOP, LOW, COMPLIANCE }
+
+    private ResponseEntity<?> read(View view, LocalDate from, LocalDate to, String location,
+                                   String requestedClient, int page, int pageSize) {
         try {
-            String resolvedClient = resolveClientCode(clientCode, authentication, request);
-            if (resolvedClient == null && !TenantContext.isMasterAdmin()) {
-                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("error", "Missing client code in token"));
+            TenantScope scope = TenantContext.getTenantScope();
+            if (scope == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Missing tenant scope"));
             }
-
-            LocalDate f = resolveFrom(from);
-            LocalDate t = resolveTo(to);
-            validateRange(f, t);
-            page     = Math.max(1, page);
-            pageSize = Math.max(0, pageSize);
-
-            // PHASE-1 SCOPE SAFETY GUARD — see getTopPerformingStaff for rationale.
-            if (resolvedClient == null && TenantContext.isGlobalScope()) {
-                log.warn("GLOBAL scope (MASTERADMIN, no selected client) → returning empty COMPLIANCE response "
-                        + "(from={} to={} loc={}) to prevent unscoped Main scan", f, t, location);
-                return ResponseEntity.ok(
-                        emptyPagedResponse(f, t, location, page, pageSize));
+            String selected = scope.clientCode();
+            if (scope.isGlobal()) {
+                if (!TenantContext.isMasterAdmin()) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Master Admin scope required"));
+                }
+                if (requestedClient != null && !requestedClient.isBlank()
+                        && !"MASTER".equalsIgnoreCase(requestedClient.trim())) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("error", "Select the tenant using the authenticated tenant scope"));
+                }
+            } else {
+                if (selected == null || selected.isBlank() || "MASTER".equalsIgnoreCase(selected)) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Missing client code in token"));
+                }
+                if (requestedClient != null && !requestedClient.isBlank()
+                        && !selected.equalsIgnoreCase(requestedClient.trim())) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Client scope mismatch"));
+                }
             }
-
-            PagedResponse<RoleComplianceDTO> result =
-                    performanceService.getRoleCompliance(
-                            f, t, blankToNull(location), resolvedClient, page, pageSize);
-
-            log.info("COMPLIANCE completed in {}ms (from={} to={} loc={} client={} page={} size={})",
-                    System.currentTimeMillis() - start, f, t, location, resolvedClient, page, pageSize);
-
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+            LocalDate f = from == null ? today.minusDays(30) : from;
+            LocalDate t = to == null ? today : to;
+            if (f.isAfter(t)) throw new IllegalArgumentException("'from' must not be after 'to'");
+            if (f.isBefore(today.minusYears(2))) {
+                throw new IllegalArgumentException("Date range cannot exceed 2 years in the past");
+            }
+            String loc = location == null || location.isBlank() || "ALL".equalsIgnoreCase(location.trim())
+                    ? null : location.trim();
+            int p = Math.max(1, page);
+            int size = Math.max(0, pageSize);
+            Object result;
+            if (scope.isGlobal()) {
+                result = switch (view) {
+                    case TOP -> masterPerformanceService.staff(f, t, loc, p, size, true);
+                    case LOW -> masterPerformanceService.staff(f, t, loc, p, size, false);
+                    case COMPLIANCE -> masterPerformanceService.compliance(f, t, loc, p, size);
+                };
+            } else {
+                result = switch (view) {
+                    case TOP -> performanceService.getTopPerformingStaff(f, t, loc, selected, p, size);
+                    case LOW -> performanceService.getLowPerformingStaff(f, t, loc, selected, p, size);
+                    case COMPLIANCE -> performanceService.getRoleCompliance(f, t, loc, selected, p, size);
+                };
+            }
             return ResponseEntity.ok(result);
-
+        } catch (CustomMessageException ex) {
+            return ResponseEntity.status(ex.getStatus()).body(Map.of("error", ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         } catch (Exception ex) {
-            log.error("COMPLIANCE failed after {}ms: {}", System.currentTimeMillis() - start, ex.getMessage(), ex);
-            return ResponseEntity.internalServerError()
-                    .body(Map.of("error", "Failed to compute role compliance"));
+            log.error("Dashboard performance {} failed", view, ex);
+            return ResponseEntity.internalServerError().body(Map.of("error", "Failed to load dashboard performance"));
         }
-    }
-
-    // =========================================================================
-    //  PRIVATE HELPERS
-    // =========================================================================
-
-    /**
-     * Resolves clientCode using the EXACT same fallback chain as
-     * getTowerReport() and getEmployeeReport() in the existing codebase.
-     *
-     * Priority:
-     *   1. ?clientCode= request param (non-blank)
-     *   2. authentication.getDetails() → String
-     *   3. authentication.getDetails() → Map → "clientCode" or "client_code"
-     *   4. request.getAttribute("clientCode")   ← JwtAuthFilter sets this
-     *   5. request.getHeader("X-Client-Code")
-     *   6. Authorization: Bearer → jwtUtil.getClientCode(token)
-     *   7. null (caller should return 401)
-     */
-    private String resolveClientCode(String requestParam,
-                                     Authentication authentication,
-                                     HttpServletRequest request) {
-        // 1. Explicit request param wins (supports super-admin override)
-        if (request.getAttribute("clientCode") == null
-                && requestParam != null && !requestParam.isBlank()) {
-            return requestParam.trim();
-        }
-
-        // 2 & 3. Authentication details (same as tower-report)
-        if (authentication != null) {
-            Object details = authentication.getDetails();
-            if (details instanceof String s && !s.isBlank()) {
-                return s;
-            } else if (details instanceof Map<?, ?> map) {
-                Object cc = map.get("clientCode");
-                if (cc == null) cc = map.get("client_code");
-                if (cc != null && !cc.toString().isBlank()) return cc.toString();
-            }
-        }
-
-        // 4. Request attribute set by JwtAuthFilter
-        Object attr = request.getAttribute("clientCode");
-        if (attr != null) {
-            return attr.toString().isBlank() ? null : attr.toString();
-        }
-
-        // 5. Custom header from frontend
-        String header = request.getHeader("X-Client-Code");
-        if (header != null && !header.isBlank()) {
-            return header.trim();
-        }
-
-        // 6. Parse JWT token directly (last resort)
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            try {
-                String cc = jwtUtil.getClientCode(authHeader.substring(7));
-                if (cc != null && !cc.isBlank()) return cc.trim();
-            } catch (Exception ignored) { /* leave null */ }
-        }
-
-        // 7. Could not resolve — caller returns 401
-        log.warn("resolveClientCode: could not resolve clientCode from any source");
-        return null;
-    }
-
-    /**
-     * Builds an empty paginated response (HTTP 200, zero rows) used when a
-     * MASTERADMIN request has no selected client (GLOBAL scope). The shape
-     * exactly matches what PerformanceService returns for a scoped empty
-     * result, so the frontend renders its normal "no data" state.
-     */
-    private <T> PagedResponse<T> emptyPagedResponse(
-            LocalDate from, LocalDate to,
-            String location, int page, int pageSize) {
-
-        if (page <= 0) page = 1;
-        if (pageSize < 0) pageSize = 0;
-
-        return new PagedResponse<T>(
-                from.toString(), to.toString(),
-                location == null ? "ALL" : location.toUpperCase(),
-                page, pageSize, 0L,
-                new PagedResponse.OverallSummary(),
-                List.of());
-    }
-
-    private LocalDate resolveFrom(LocalDate from) {
-        return from != null ? from : LocalDate.now(ZoneId.of("Asia/Kolkata")).minusDays(30);
-    }
-
-    private LocalDate resolveTo(LocalDate to) {
-        return to != null ? to : LocalDate.now(ZoneId.of("Asia/Kolkata"));
-    }
-
-    private void validateRange(LocalDate from, LocalDate to) {
-        if (from.isAfter(to))
-            throw new IllegalArgumentException("'from' must not be after 'to'");
-        if (from.isBefore(LocalDate.now().minusYears(2)))
-            throw new IllegalArgumentException("Date range cannot exceed 2 years in the past");
-    }
-
-    private String blankToNull(String s) {
-        return (s == null || s.isBlank()) ? null : s.trim();
     }
 }
+
 
 
 

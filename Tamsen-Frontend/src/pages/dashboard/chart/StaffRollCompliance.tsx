@@ -1,7 +1,7 @@
 import { TeamOutlined } from "@ant-design/icons";
 import { Skeleton, Spin } from "antd";
 import type { ApexOptions } from "apexcharts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Chart from "react-apexcharts";
 import api from "../../../api";
 
@@ -41,6 +41,8 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 	const [roleData, setRoleData] = useState<RoleDataType[]>([]);
 	const [roleList, setRoleList] = useState<RoleListType[]>([]);
 	const [tableLoading, setTableLoading] = useState(false);
+	const [loadError, setLoadError] = useState(false);
+	const requestRef = useRef<AbortController | null>(null);
 
 	const [showModal, setShowModal] = useState(false);
 	// Pagination
@@ -53,11 +55,14 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 		if (fromDate && toDate && new Date(fromDate) > new Date(toDate)) {
 			setRoleData([]);
 			setRoleList([]);
+			setTableLoading(false);
+			setLoadError(false);
 			setTotalPages(1);
 			setPage(1);
 			return;
 		}
-		fetchRoleComplianceList(1);
+		void fetchRoleComplianceList(1);
+		return () => requestRef.current?.abort();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [location, fromDate, toDate, clientCode]);
 
@@ -65,34 +70,42 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 	/* ---------------- MODAL LIST ---------------- */
 
 	async function fetchRoleComplianceList(currentPage = 1) {
+		requestRef.current?.abort();
+		const controller = new AbortController();
+		requestRef.current = controller;
+		setTableLoading(true);
+		setLoadError(false);
 		try {
-			setTableLoading(true);
-			const responseData = await api.get("/performance/compliance", {
+			const response = await api.get("/performance/compliance", {
+				signal: controller.signal,
 				params: {
-					from: fromDate,
-					to: toDate,
+					from: fromDate || undefined,
+					to: toDate || undefined,
 					location: location || "",
 					page: currentPage,
 					pageSize: 10,
 				},
 			});
-			const data = responseData?.data?.data || [];
+			if (controller.signal.aborted) return;
+			const data: RoleListType[] = response?.data?.data || [];
 			setRoleList(data);
-			const topRoles = data.slice(0, 5).map((item:any, index:any) => ({
+			setRoleData(data.slice(0, 5).map((item, index) => ({
 				label: item.designation,
-				percentage: item.avgPerformanceScore,
+				percentage: item.compliancePercent,
 				count: item.totalEmployees,
 				color: colors[index % colors.length],
-			}));
-
-			setRoleData(topRoles);
-			setTotalPages(responseData?.data?.totalPages || 1);
-			setPage(responseData?.data?.page || 1);
-		} catch (error) {
-			console.log("Role compliance fetch failed:", error);
+			})));
+			setTotalPages(response?.data?.totalPages || 1);
+			setPage(response?.data?.page || 1);
+		} catch {
+			if (controller.signal.aborted) return;
+			setLoadError(true);
+			setRoleList([]);
 			setRoleData([]);
+			setTotalPages(1);
+			setPage(1);
 		} finally {
-			setTableLoading(false);
+			if (!controller.signal.aborted) setTableLoading(false);
 		}
 	}
 
@@ -163,7 +176,7 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 						minHeight: "169px",
 					}}
 				>
-					<TeamOutlined /> No Staff by Role Compliance
+					<TeamOutlined /> {loadError ? "Unable to load compliance" : "No compliance data for this period"}
 				</div>
 			) : (
 				<div className="d-flex card-body align-items-center justify-content-center gap-3">
@@ -277,7 +290,7 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 														className="d-flex justify-content-center align-items-center gap-2"
 													>
 														<TeamOutlined />
-														No Staff by Role Compliance
+														{loadError ? "Unable to load compliance" : "No compliance data for this period"}
 													</div>
 												</td>
 											</tr>
@@ -305,7 +318,7 @@ const StaffRollCompliance = ({ location, fromDate, toDate, clientCode }: Props) 
 															<TeamOutlined />
 														</div>
 													</td>
-													<td>{Math.floor(item.avgPerformanceScore)}%</td>
+													<td>{Math.floor(item.compliancePercent)}%</td>
 												</tr>
 											))
 										)}
