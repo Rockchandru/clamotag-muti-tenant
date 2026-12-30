@@ -611,6 +611,31 @@ public class SummaryService {
         return timingData;
     }
 
+    /**
+     * Internal report-rollup entry point. The producer already knows the client
+     * identity from its scoped job/request; never infer it again from a label.
+     * Retains the legacy punch calculation until normalized rollup cutover.
+     */
+    public List<EmployeeFloorSummary> getSortedSummariesForClientDateAndLocation(
+            String clientCode, LocalDate date, String location) {
+        if (clientCode == null || clientCode.isBlank() || "MASTER".equalsIgnoreCase(clientCode)
+                || "All".equalsIgnoreCase(clientCode) || date == null
+                || location == null || location.isBlank() || "All".equalsIgnoreCase(location.trim())) {
+            throw new IllegalArgumentException("A specific client, location and business date are required.");
+        }
+        LocalDateTime start = date.atStartOfDay();
+        LocalDateTime end = start.plusDays(1);
+        String loc = location.trim(); // retain legacy normalization until reviewed rollup cutover
+        List<Object[]> headers = repository.getEmployeeHeaderData(start, end, loc, clientCode);
+        if (headers == null || headers.isEmpty()) return Collections.emptyList();
+        List<EmployeeFloorSummary> summaries = buildSummaries(headers, start, end, loc, clientCode, "All");
+        summaries.sort(Comparator
+                .comparingLong((EmployeeFloorSummary row) -> row.getExpectedPunch() - row.getTotal())
+                .reversed()
+                .thenComparingLong(EmployeeFloorSummary::getTotal));
+        return summaries;
+    }
+
     // Client-aware sorted summaries (kept, aligns with your snippet)
     public List<EmployeeFloorSummary> getSortedSummariesForDateAndLocation(LocalDate date, String location, String nameFilter) {
         LocalDateTime start = date.atStartOfDay();

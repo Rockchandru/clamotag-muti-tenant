@@ -1,0 +1,86 @@
+package com.tamsen.rfidreport.service;
+
+import com.tamsen.rfidreport.exception.CustomMessageException;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class ReportOfflineRoomServiceTest {
+    private final LocalDate day = LocalDate.of(2025, 1, 15);
+    private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
+    private final ReportLocationScopeService scopes = mock(ReportLocationScopeService.class);
+    private final ReportOfflineRoomService service = new ReportOfflineRoomService(jdbc, scopes);
+
+    private void scope() {
+        when(scopes.resolve(1L, null, null, "view")).thenReturn(
+                new ReportLocationScopeService.Scope(1, "SYNTH", 10L, 100L, 9));
+    }
+
+    @Test
+    void rejectsUnboundedRangeAndTowerWithoutSpecificLocation() {
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomMessageException.class,
+                () -> service.list(1, null, null, null, null, day, day.plusDays(31), "", 0, 25)).getStatus());
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(CustomMessageException.class,
+                () -> service.list(1, null, null, null, 1L, day, day, "", 0, 25)).getStatus());
+        verifyNoInteractions(scopes, jdbc);
+    }
+
+    @Test
+    void rejectsLocationOutsideVerifiedScope() {
+        scope();
+        when(jdbc.queryForObject(startsWith("SELECT COUNT(*) FROM ("), any(MapSqlParameterSource.class),
+                eq(Long.class))).thenReturn(0L);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomMessageException.class,
+                () -> service.list(1, null, null, 2L, null, day, day, "", 0, 25)).getStatus());
+        verify(scopes).requireSchema();
+        verify(jdbc).queryForObject(startsWith("SELECT COUNT(*) FROM ("),
+                any(MapSqlParameterSource.class), eq(Long.class));
+        verifyNoMoreInteractions(jdbc);
+    }
+
+    @Test
+    void rejectsTowerOutsideSelectedLocation() {
+        scope();
+        when(jdbc.queryForObject(startsWith("SELECT COUNT(*) FROM ("), any(MapSqlParameterSource.class),
+                eq(Long.class))).thenReturn(1L, 0L);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomMessageException.class,
+                () -> service.list(1, null, null, 1L, 99L, day, day, "", 0, 25)).getStatus());
+        verify(jdbc, times(2)).queryForObject(startsWith("SELECT COUNT(*) FROM ("),
+                any(MapSqlParameterSource.class), eq(Long.class));
+        verifyNoMoreInteractions(jdbc);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void pageUsesServerScopeAndDatabaseLimitWithMatchingCount() {
+        scope();
+        var counts = new ReportOfflineRoomService.Counts(30, 5, 25);
+        var row = new ReportOfflineRoomService.Room(1, "Site", "NORTH", "100", null);
+        doReturn(counts).when(jdbc).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of(row)).when(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        var result = service.list(1, null, null, null, null, day, day, "100", 1, 10);
+        assertEquals(25L, result.total());
+        assertEquals(List.of(row), result.rows());
+        assertEquals(counts, result.summary());
+        assertEquals("Asia/Kolkata", result.timeZone());
+        verify(jdbc).query(eq(ReportOfflineRoomService.PAGE_SQL),
+                argThat((MapSqlParameterSource p) ->
+                        p.getValue("companyId").equals(10L)
+                                && p.getValue("branchId").equals(100L)
+                                && p.getValue("clientCode").equals("SYNTH")
+                                && p.getValue("limit").equals(10)
+                                && p.getValue("offset").equals(10L)
+                                && p.getValue("roomSearch").equals("100")), any(RowMapper.class));
+    }
+}

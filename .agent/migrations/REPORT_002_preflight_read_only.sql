@@ -1,6 +1,8 @@
 -- READ ONLY metadata; run only when reviewing migration on isolated backup.
 -- No customer record values are selected. Confirm the correct database first.
-SELECT DATABASE() AS schema_name, VERSION() AS engine_version;
+SELECT DATABASE() AS schema_name, VERSION() AS engine_version,
+       @@session.time_zone AS session_time_zone, @@system_time_zone AS system_time_zone,
+       @@session.sql_mode AS sql_mode;
 
 SELECT default_character_set_name, default_collation_name
 FROM information_schema.schemata
@@ -25,7 +27,7 @@ WHERE table_schema = DATABASE()
      'company_id', 'branch_id', 'client_code', 'source_client_code',
      'location', 'source_location', 'tower', 'status', 'deleted_at',
      'is_active', 'verified_from', 'date', 'report_date', 'performance_date',
-     'employee_no', 'employee_id')
+     'employee_no', 'employee_id', 'time_from_device', 'time_of_sheet_update', 'room_number')
 ORDER BY table_name, ordinal_position;
 
 SELECT table_name, index_name, non_unique, seq_in_index, column_name, sub_part

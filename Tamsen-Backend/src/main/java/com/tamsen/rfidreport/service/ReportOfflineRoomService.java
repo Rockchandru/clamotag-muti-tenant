@@ -1,0 +1,148 @@
+package com.tamsen.rfidreport.service;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+
+import static com.tamsen.rfidreport.service.ReportLocationScopeService.*;
+
+/**
+ * Read-only Offline Room report. Historical ownership applies to every event;
+ * the legacy receipt-time definition is retained, not device-heartbeat status.
+ * Does not use the legacy rollup or the mail repository.
+ */
+@Service
+public class ReportOfflineRoomService {
+    static final String PERMITTED = """
+            SELECT m.id AS location_id, m.location, o.source_client_code, o.verified_from
+            """ + VALID_OWNERSHIP + SCOPE_PREDICATE + """
+              AND o.verified_from <= :toDate
+              AND (:locationId IS NULL OR m.id = :locationId)
+            """;
+
+    static final String ROOMS = """
+            WITH permitted AS (
+            """ + PERMITTED + """
+            ), rooms AS (
+                SELECT p.location_id,
+                       MIN(p.location) AS location,
+                       MIN(COALESCE(e.tower, '')) AS tower,
+                       MIN(e.room_number) AS room_number,
+                       MAX(CASE WHEN e.time_of_sheet_update >= :start
+                                THEN 1 ELSE 0 END) AS reported,
+                       MAX(CASE WHEN e.time_of_sheet_update < :start
+                                 AND TIME_TO_SEC(e.time_from_device) BETWEEN 0 AND 86399
+                                 AND TIMESTAMP(e.date, e.time_from_device) < :start
+                                THEN TIMESTAMP(e.date, e.time_from_device)
+                                ELSE NULL END) AS last_punch
+                FROM permitted p
+                JOIN main e ON e.client_code = :clientCode
+                           AND BINARY e.client_code = BINARY p.source_client_code
+                           AND BINARY e.location = BINARY p.location
+                WHERE e.date >= p.verified_from AND e.date <= :toDate
+                  AND e.time_of_sheet_update < :end
+                  AND e.room_number IS NOT NULL AND TRIM(e.room_number) <> ''
+                  AND (:roomSearch = '' OR LOCATE(:roomSearch, e.room_number) > 0)
+                  AND (:towerId IS NULL OR EXISTS (
+                       SELECT 1 FROM client_location_tower_master t
+                       WHERE t.id = :towerId
+                         AND BINARY t.client_code = BINARY p.source_client_code
+                         AND BINARY t.location = BINARY p.location
+                         AND BINARY t.tower = BINARY e.tower
+                  ))
+                GROUP BY p.location_id, BINARY COALESCE(e.tower, ''), BINARY e.room_number
+            )
+            """;
+
+    static final String COUNT_SQL = ROOMS + """
+            SELECT COUNT(*) AS total_rooms,
+                   COALESCE(SUM(reported), 0) AS reported_rooms,
+                   COALESCE(SUM(CASE WHEN reported = 0 THEN 1 ELSE 0 END), 0) AS offline_rooms
+            FROM rooms
+            """;
+
+    static final String PAGE_SQL = ROOMS + """
+            SELECT location_id, location, tower, room_number, last_punch
+            FROM rooms WHERE reported = 0
+            ORDER BY location, location_id, BINARY tower, BINARY room_number
+            LIMIT :limit OFFSET :offset
+            """;
+
+    public record Room(long locationId, String location, String tower, String roomNumber,
+                       LocalDateTime lastPunch) {}
+    public record Counts(long totalRooms, long reportedRooms, long offlineCount) {}
+    public record Result(List<Room> rows, long total, int page, int size, Counts summary,
+                         LocalDate fromDate, LocalDate toDate, String timeZone) {}
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final ReportLocationScopeService scopes;
+
+    public ReportOfflineRoomService(NamedParameterJdbcTemplate jdbc, ReportLocationScopeService scopes) {
+        this.jdbc = jdbc;
+        this.scopes = scopes;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Result list(long tenantId, Long companyId, Long branchId, Long locationId, Long towerId,
+                       LocalDate fromDate, LocalDate toDate, String roomSearch, int page, int size) {
+        validateBusinessDate(fromDate);
+        validateBusinessDate(toDate);
+        validatePage(page, size);
+        if (toDate.isBefore(fromDate) || ChronoUnit.DAYS.between(fromDate, toDate) > 30) {
+            throw invalid("Choose a report period of at most 31 inclusive days.");
+        }
+        if ((locationId != null && locationId <= 0)
+                || (towerId != null && (towerId <= 0 || locationId == null))) {
+            throw invalid("A specific authorized location is required for a specific tower.");
+        }
+        String search = roomSearch == null ? "" : roomSearch.trim();
+        if (search.length() > 100) throw invalid("Room search must be at most 100 characters.");
+        Scope scope = scopes.resolve(tenantId, companyId, branchId, "view");
+        scopes.requireSchema();
+        MapSqlParameterSource params = pageParams(scope.params(), page, size)
+                .addValue("locationId", locationId, Types.BIGINT)
+                .addValue("towerId", towerId, Types.BIGINT)
+                .addValue("fromDate", fromDate)
+                .addValue("toDate", toDate)
+                .addValue("roomSearch", search)
+                .addValue("start", Timestamp.valueOf(fromDate.atStartOfDay()))
+                .addValue("end", Timestamp.valueOf(toDate.plusDays(1).atStartOfDay()));
+
+        // Reject an explicitly selected ID outside the verified scope; never fall back to All.
+        if (locationId != null) {
+            Long count = jdbc.queryForObject("SELECT COUNT(*) FROM (" + PERMITTED + ") p", params, Long.class);
+            if (count == null || count != 1) throw denied("Location is not permitted for this period.");
+        }
+        if (towerId != null) {
+            Long count = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM (
+                    """ + PERMITTED + """
+                    ) p JOIN client_location_tower_master t
+                       ON BINARY t.client_code = BINARY p.source_client_code
+                       AND BINARY t.location = BINARY p.location
+                    WHERE t.id = :towerId
+                    """, params, Long.class);
+            if (count == null || count != 1) throw denied("Tower is not in the permitted location.");
+        }
+
+        Counts counts = jdbc.queryForObject(COUNT_SQL, params, (rs, i) ->
+                new Counts(rs.getLong("total_rooms"), rs.getLong("reported_rooms"), rs.getLong("offline_rooms")));
+        if (counts == null) throw new IllegalStateException("Offline room count returned no aggregate.");
+        List<Room> rows = counts.offlineCount() <= (long) page * size ? List.of()
+                : jdbc.query(PAGE_SQL, params, (rs, i) -> {
+                    Timestamp last = rs.getTimestamp("last_punch");
+                    return new Room(rs.getLong("location_id"), rs.getString("location"), rs.getString("tower"),
+                            rs.getString("room_number"), last == null ? null : last.toLocalDateTime());
+                });
+        return new Result(rows, counts.offlineCount(), page, size, counts, fromDate, toDate, BUSINESS_ZONE.getId());
+    }
+}

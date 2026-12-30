@@ -11,13 +11,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Builds (and rebuilds) the daily rollup rows for Summary/Tower/Employee
- * reports. Reuses SummaryService.getSortedSummariesForDateAndLocation() —
+ * reports. Reuses the explicit-client SummaryService rollup entry point —
  * the SAME heavy computation your /summary endpoint already uses. This is
  * the ONLY place that computation runs; every controller read after this
  * just SELECTs the already-computed result from report_daily_summary.
@@ -32,13 +31,15 @@ public class ReportRollupService {
 
     @Transactional
     public void buildDailyRollup(String clientCode, String location, LocalDate reportDate) {
-        if (clientCode == null || clientCode.isBlank() || location == null || location.isBlank()) {
+        if (clientCode == null || clientCode.isBlank() || "MASTER".equalsIgnoreCase(clientCode)
+                || "All".equalsIgnoreCase(clientCode) || reportDate == null
+                || location == null || location.isBlank() || "All".equalsIgnoreCase(location.trim())) {
             return;
         }
 
         List<EmployeeFloorSummary> summaries;
         try {
-            summaries = summaryService.getSortedSummariesForDateAndLocation(reportDate, location, null);
+            summaries = summaryService.getSortedSummariesForClientDateAndLocation(clientCode, reportDate, location);
         } catch (Exception ex) {
             logger.error("Rollup build failed client={} loc={} date={}: {}",
                     clientCode, location, reportDate, ex.getMessage(), ex);
