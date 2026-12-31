@@ -133,3 +133,7 @@
 ## 2026-12-31 — Offline MariaDB plan / constant scoped range candidate
 - Owner READY plain EXPLAIN: hierarchy const PK; main ref idx_main_loc_date_emp location prefix only, estimated 18,783 rows, temporary/filesort. Estimate not actual runtime. Corrected diagnostic variable collation; no persistent database changes.
 - ReportOfflineRoomService binds verified selected location and earliest verified date from authorization query, and coarse raw utf8_unicode_ci equality; exact binary joins and original history/cutoffs retained, All unaffected. No force index or new table/index. Updated diagnostic SQL, unit tests and previous-vs-current portable SQL fixture. Fixture PASS; Java/Maven unavailable, actual MariaDB optimized plan and runtime pending. No Assessment/Device/Email or frontend changes. No release.
+
+## 2026-12-31 — Offline candidate runtime slower / compare existing plans
+- Focused owner local Master Offline HTTP 200 16,423ms, page/total 19/19, UI/parameters/towers PASS. Previous 9,457ms; no timing improvement demonstrated. Running build/restart not independently confirmed; cache/load differences possible. No tenant/export rerun.
+- Added local-only read-only MariaDB ANALYZE benchmark: prior baseline twice, unforced candidate, candidate with existing composite index hint in one snapshot. Statement cap 45s; no row values returned; no schema, data, application or protected module changes. Not executed here; compare actual MariaDB plans/timings before final code decision. No promotion.
