@@ -145,3 +145,7 @@
 ## 2026-12-31 — Owner Offline focus PASS / next report design
 - Owner focused Master Offline HTTP 200 10,588ms / 19 of 19, scoped parameters, dashboard and dynamic towers PASS. Prior candidate 16,423ms, original 9,457ms, no generalized speedup claim, build SHA/target plan and restricted roles pending. No repeated unrelated tests.
 - Current Summary/Employee/Tower audited: actual static tower filtering in SummaryService, A–E-only daily rollup, client-only aggregation and search, divergent raw exports. Added REPORT_DYNAMIC_TOWER_ROLLUP_DESIGN.md, recommending one additive nullable versioned payload column in existing report_daily_summary, no new table; explicit owner design/schema approval required. No code/data/DDL change or promotion.
+
+## 2026-12-31 — Owner approved dynamic tower payload / isolated foundation
+- Added REPORT_003 read-only preflight and separate one-column candidate, no execution. New guarded producer preview/prepare and scoped DB count/page/export reader; existing daily grain/legacy columns and other modules untouched. Prepared per-day batch requires exact verified tower and raw employee set; unavailable coverage never reports fake zero.
+- Pure calculator test PASS, portable SQL fixture PASS, Java 17 syntax parse nine files PASS; JUnit guards added, no Maven/full dependency compilation or MariaDB runtime done here. Await local metadata then separately guarded local migration; durable scheduled preparation/freshness, business parity and UI integration still pending. No production/promotion.
