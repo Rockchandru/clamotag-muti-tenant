@@ -23,11 +23,14 @@ for name in ("PERMITTED", "ROOMS", "COUNT_SQL", "PAGE_SQL", "COUNTED_PAGE_SQL"):
 
 def sql(name, baseline=False):
     # SQLite's fixture TEXT collation is binary. Implement MariaDB functions below.
-    statement = re.sub(r'\bBINARY\s+', '', q[name])
-    statement = re.sub(r"CONVERT\(([^()]+) USING utf8\) COLLATE utf8_unicode_ci", r"\1", statement)
-    if baseline:
-        statement = re.sub(r"\s+AND \(:locationId IS NULL OR \(\s+e.location = :sourceLocation\s+AND e.date >= :historyFrom\)\)", "", statement)
-    return statement
+    statement = q[name]
+    if not baseline and name != "PERMITTED":
+        # Extract the exact selected-location predicate from Java; SQLite does
+        # not implement MariaDB FORCE INDEX so only its result semantics run here.
+        selected = re.search(r'static String selectedIndexSql.*?\.replace\("WHERE e\.date >= p\.verified_from AND e\.date <= :toDate",\s*"""(.*?)"""', offline_java, re.S).group(1)
+        statement = statement.replace("WHERE e.date >= p.verified_from AND e.date <= :toDate", selected)
+    statement = re.sub(r'\bBINARY\s+', '', statement)
+    return re.sub(r"CONVERT\(([^()]+) USING utf8\) COLLATE utf8_unicode_ci", r"\1", statement)
 
 db = sqlite3.connect(":memory:")
 db.create_function("LOCATE", 2, lambda needle, s: s.find(needle) + 1 if s is not None else None)

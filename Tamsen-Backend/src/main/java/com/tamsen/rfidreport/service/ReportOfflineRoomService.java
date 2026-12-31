@@ -50,9 +50,6 @@ public class ReportOfflineRoomService {
                            AND e.location = CONVERT(p.location USING utf8) COLLATE utf8_unicode_ci
                            AND BINARY e.location = BINARY p.location
                 WHERE e.date >= p.verified_from AND e.date <= :toDate
-                  AND (:locationId IS NULL OR (
-                       e.location = CONVERT(:sourceLocation USING utf8) COLLATE utf8_unicode_ci
-                       AND e.date >= :historyFrom))
                   AND e.time_of_sheet_update < :end
                   AND e.room_number IS NOT NULL AND TRIM(e.room_number) <> ''
                   AND (:roomSearch = '' OR LOCATE(:roomSearch, e.room_number) > 0)
@@ -102,6 +99,28 @@ public class ReportOfflineRoomService {
             WHERE row_no = 1 OR (reported = 0 AND row_no > :offset AND row_no <= :offset + :limit)
             ORDER BY row_no
             """;
+
+    // The benchmarked composite path is only for one already authorized source.
+    // Check the existing full-column, ordered key in the actual datasource; no
+    // dependency on an index migration or FORCE INDEX on a missing key.
+    static final String LOCATION_INDEX_CHECK = """
+            SHOW INDEX FROM main
+            WHERE Key_name = 'idx_main_client_loc_date' AND Sub_part IS NULL
+              AND ((Seq_in_index = 1 AND Column_name = 'client_code')
+                OR (Seq_in_index = 2 AND Column_name = 'location')
+                OR (Seq_in_index = 3 AND Column_name = 'date'))
+            """;
+
+    static String selectedIndexSql(String base) {
+        return base.replace("JOIN main e ON", "JOIN main e FORCE INDEX (idx_main_client_loc_date) ON")
+                .replace("WHERE e.date >= p.verified_from AND e.date <= :toDate",
+                        """
+                        WHERE e.date >= p.verified_from AND e.date <= :toDate
+                          AND (:locationId IS NULL OR (
+                               e.location = CONVERT(:sourceLocation USING utf8) COLLATE utf8_unicode_ci
+                               AND e.date >= :historyFrom))
+                        """);
+    }
 
     public record Room(long locationId, String location, String tower, String roomNumber,
                        LocalDateTime lastPunch) {}
@@ -193,8 +212,15 @@ public class ReportOfflineRoomService {
             if (count == null || count != 1) throw denied("Tower is not in the permitted location.");
         }
 
+        // All locations, missing/mismatched key: use the original optimizer path.
+        // Selected location with verified existing key: match benchmark variant C.
+        boolean composite = locationId != null && jdbc.query(LOCATION_INDEX_CHECK, params,
+                (rs, i) -> rs.getInt("Seq_in_index")).size() == 3;
+        String countSql = composite ? selectedIndexSql(COUNT_SQL) : COUNT_SQL;
+        String pageSql = composite ? selectedIndexSql(PAGE_SQL) : PAGE_SQL;
+        String countedSql = composite ? selectedIndexSql(COUNTED_PAGE_SQL) : COUNTED_PAGE_SQL;
         if (!export) {
-            List<CountedRoom> pageRows = jdbc.query(COUNTED_PAGE_SQL, params, (rs, i) ->
+            List<CountedRoom> pageRows = jdbc.query(countedSql, params, (rs, i) ->
                     new CountedRoom(readRoom(rs), new Counts(rs.getLong("total_rooms"),
                             rs.getLong("reported_rooms"), rs.getLong("offline_rooms")),
                             rs.getLong("row_no"), rs.getBoolean("reported")));
@@ -207,7 +233,7 @@ public class ReportOfflineRoomService {
             return new Result(rows, counts.offlineCount(), page, size, counts, fromDate, toDate, BUSINESS_ZONE.getId());
         }
 
-        Counts counts = jdbc.queryForObject(COUNT_SQL, params, (rs, i) ->
+        Counts counts = jdbc.queryForObject(countSql, params, (rs, i) ->
                 new Counts(rs.getLong("total_rooms"), rs.getLong("reported_rooms"), rs.getLong("offline_rooms")));
         if (counts == null) throw new IllegalStateException("Offline room count returned no aggregate.");
         if (export && counts.offlineCount() > MAX_EXPORT_ROWS) {
@@ -217,7 +243,7 @@ public class ReportOfflineRoomService {
                             + MAX_EXPORT_ROWS + " rooms.");
         }
         List<Room> rows = counts.offlineCount() <= (long) page * size ? List.of()
-                : jdbc.query(PAGE_SQL, params, (rs, i) -> readRoom(rs));
+                : jdbc.query(pageSql, params, (rs, i) -> readRoom(rs));
         return new Result(rows, counts.offlineCount(), page, size, counts, fromDate, toDate, BUSINESS_ZONE.getId());
     }
 

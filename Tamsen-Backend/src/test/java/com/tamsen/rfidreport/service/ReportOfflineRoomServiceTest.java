@@ -86,6 +86,8 @@ class ReportOfflineRoomServiceTest {
                                 && p.getValue("limit").equals(10)
                                 && p.getValue("offset").equals(10L)
                                 && p.getValue("roomSearch").equals("100")), any(RowMapper.class));
+        verify(jdbc, never()).query(eq(ReportOfflineRoomService.LOCATION_INDEX_CHECK),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
         verify(jdbc, never()).queryForObject(eq(ReportOfflineRoomService.COUNT_SQL),
                 any(MapSqlParameterSource.class), any(RowMapper.class));
         verify(jdbc, never()).query(eq(ReportOfflineRoomService.PAGE_SQL),
@@ -100,13 +102,39 @@ class ReportOfflineRoomServiceTest {
         doReturn(List.of(new ReportOfflineRoomService.VerifiedLocation("Site", verified)))
                 .when(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
                         any(MapSqlParameterSource.class), any(RowMapper.class));
-        doReturn(List.of()).when(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+        doReturn(List.of(1, 2, 3)).when(jdbc).query(eq(ReportOfflineRoomService.LOCATION_INDEX_CHECK),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        String hinted = ReportOfflineRoomService.selectedIndexSql(ReportOfflineRoomService.COUNTED_PAGE_SQL);
+        assertTrue(hinted.contains("FORCE INDEX (idx_main_client_loc_date)"));
+        assertTrue(hinted.contains("e.date >= :historyFrom"));
+        doReturn(List.of()).when(jdbc).query(eq(hinted),
                 any(MapSqlParameterSource.class), any(RowMapper.class));
         service.list(1, null, null, 1L, null, day, day, "", 0, 25);
-        verify(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+        verify(jdbc).query(eq(hinted),
                 argThat((MapSqlParameterSource p) -> "Site".equals(p.getValue("sourceLocation"))
                         && verified.equals(p.getValue("historyFrom"))
                         && day.equals(p.getValue("fromDate"))), any(RowMapper.class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void missingOrDifferentIndexUsesUnhintedBaseline() {
+        scope();
+        doReturn(List.of(new ReportOfflineRoomService.VerifiedLocation("Site", day.minusDays(10))))
+                .when(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
+                        any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of(), List.of(1, 2)).when(jdbc).query(eq(ReportOfflineRoomService.LOCATION_INDEX_CHECK),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of()).when(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        for (int i = 0; i < 2; i++) {
+            var result = service.list(1, null, null, 1L, null, day, day, "", 0, 25);
+            assertEquals(0L, result.total());
+        }
+        verify(jdbc, times(2)).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        verify(jdbc, never()).query(eq(ReportOfflineRoomService.selectedIndexSql(
+                ReportOfflineRoomService.COUNTED_PAGE_SQL)), any(MapSqlParameterSource.class), any(RowMapper.class));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -150,6 +178,28 @@ class ReportOfflineRoomServiceTest {
                         && p.getValue("offset").equals(0L)
                         && p.getValue("limit").equals(ReportOfflineRoomService.MAX_EXPORT_ROWS)
                         && p.getValue("roomSearch").equals("001")), any(RowMapper.class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void selectedExportUsesSameCompositePathForCountAndRows() {
+        scope();
+        doReturn(List.of(new ReportOfflineRoomService.VerifiedLocation("Site", day.minusDays(10))))
+                .when(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
+                        any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of(1, 2, 3)).when(jdbc).query(eq(ReportOfflineRoomService.LOCATION_INDEX_CHECK),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        String countSql = ReportOfflineRoomService.selectedIndexSql(ReportOfflineRoomService.COUNT_SQL);
+        String pageSql = ReportOfflineRoomService.selectedIndexSql(ReportOfflineRoomService.PAGE_SQL);
+        var row = new ReportOfflineRoomService.Room(1, "Site", "NORTH", "001", null);
+        doReturn(new ReportOfflineRoomService.Counts(1, 0, 1))
+                .when(jdbc).queryForObject(eq(countSql), any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of(row)).when(jdbc).query(eq(pageSql),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        var result = service.exportRows(1, null, null, 1L, null, day, day, "");
+        assertEquals(List.of(row), result.rows());
+        verify(jdbc).queryForObject(eq(countSql), any(MapSqlParameterSource.class), any(RowMapper.class));
+        verify(jdbc).query(eq(pageSql), any(MapSqlParameterSource.class), any(RowMapper.class));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

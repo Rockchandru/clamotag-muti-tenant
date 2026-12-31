@@ -137,3 +137,7 @@
 ## 2026-12-31 — Offline candidate runtime slower / compare existing plans
 - Focused owner local Master Offline HTTP 200 16,423ms, page/total 19/19, UI/parameters/towers PASS. Previous 9,457ms; no timing improvement demonstrated. Running build/restart not independently confirmed; cache/load differences possible. No tenant/export rerun.
 - Added local-only read-only MariaDB ANALYZE benchmark: prior baseline twice, unforced candidate, candidate with existing composite index hint in one snapshot. Statement cap 45s; no row values returned; no schema, data, application or protected module changes. Not executed here; compare actual MariaDB plans/timings before final code decision. No promotion.
+
+## 2026-12-31 — Offline same-snapshot benchmark / bounded existing key
+- Actual local A1 8484.0ms/395490 raw r_rows, B 13568.8ms/1104953, C 8789.9ms/394162 (range existing client/location/date key), A2 13073.8ms/395490. C reduces B scanned rows ~64% and elapsed ~35%; A1 was slightly faster and baseline variability means no guaranteed speedup. No private row values retained.
+- Selected location uses benchmark C only when SHOW INDEX verifies existing full ordered prefix; All or missing/mismatched index uses A. Exact scope/verified dates, counts, pages, exports unchanged. No DDL/new index/table. Extracted SQLite SQL fixture PASS; JUnit additions not executed. Production manifest updated, local Maven/restart/Offline-only runtime required, no release.
