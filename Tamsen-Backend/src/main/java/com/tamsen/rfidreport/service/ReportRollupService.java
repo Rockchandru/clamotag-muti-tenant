@@ -13,6 +13,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 
 /**
  * Builds (and rebuilds) the daily rollup rows for Summary/Tower/Employee
@@ -28,13 +30,45 @@ public class ReportRollupService {
 
     @Autowired private SummaryService summaryService;
     @Autowired private ReportDailySummaryRepository rollupRepo;
+    @Autowired private ReportDynamicRollupService dynamicRollup;
 
     @Transactional
     public void buildDailyRollup(String clientCode, String location, LocalDate reportDate) {
+        buildInternal(clientCode, location, reportDate, false);
+    }
+
+    /** Only called by the scheduler's existing recent refresh window. */
+    @Transactional
+    public ReportDynamicRollupService.Replacement buildScheduledDailyRollup(
+            String clientCode, String location, LocalDate reportDate) {
+        return buildInternal(clientCode, location, reportDate, true);
+    }
+
+    /** Called after the previous proxied legacy transaction has committed. */
+    public void completeScheduledDynamicRollup(ReportDynamicRollupService.Replacement replacement) {
+        if (replacement == null) return;
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            logger.warn("Dynamic scheduled completion skipped inside an active transaction");
+            return;
+        }
+        try {
+            boolean refreshed = dynamicRollup.refreshScheduled(replacement);
+            logger.info("Dynamic report scheduled prepare {}: date={} locationId={}",
+                    refreshed ? "completed" : "unavailable", replacement.plan().date(), replacement.plan().locationId());
+        } catch (RuntimeException ex) {
+            // Legacy replacement is already committed. No retry of legacy work
+            // or stale-count copy on dynamic SQL/calculation failure.
+            logger.warn("Dynamic report scheduled prepare unavailable: date={} locationId={} cause={}",
+                    replacement.plan().date(), replacement.plan().locationId(), ex.getClass().getSimpleName());
+        }
+    }
+
+    private ReportDynamicRollupService.Replacement buildInternal(
+            String clientCode, String location, LocalDate reportDate, boolean scheduled) {
         if (clientCode == null || clientCode.isBlank() || "MASTER".equalsIgnoreCase(clientCode)
                 || "All".equalsIgnoreCase(clientCode) || reportDate == null
                 || location == null || location.isBlank() || "All".equalsIgnoreCase(location.trim())) {
-            return;
+            return null;
         }
 
         List<EmployeeFloorSummary> summaries;
@@ -43,14 +77,22 @@ public class ReportRollupService {
         } catch (Exception ex) {
             logger.error("Rollup build failed client={} loc={} date={}: {}",
                     clientCode, location, reportDate, ex.getMessage(), ex);
-            return;
+            return null;
         }
 
+        ReportDynamicRollupService.RefreshPlan plan = null;
+        if (scheduled && dynamicRollup != null && summaries != null && !summaries.isEmpty()) {
+            try { plan = dynamicRollup.captureScheduled(clientCode, location, reportDate); }
+            catch (RuntimeException ex) {
+                logger.warn("Dynamic report scheduled confirmation unavailable: date={} cause={}",
+                        reportDate, ex.getClass().getSimpleName());
+            }
+        }
         rollupRepo.deleteExisting(clientCode, location, reportDate);
 
         if (summaries == null || summaries.isEmpty()) {
             logger.debug("No summary data for client={} loc={} date={} — rollup left empty", clientCode, location, reportDate);
-            return;
+            return null;
         }
 
         // ── FIX: dedupe by employeeId before saving — the source list can
@@ -63,6 +105,7 @@ public class ReportRollupService {
             uniqueByEmp.putIfAbsent(s.getEmployeeId(), s); // keep first occurrence
         }
 
+        Set<Long> replacementIds = new HashSet<>();
         for (EmployeeFloorSummary s : uniqueByEmp.values()) {
             ReportDailySummary row = new ReportDailySummary();
             row.setClientCode(clientCode);
@@ -85,12 +128,16 @@ public class ReportRollupService {
             row.setRawCount(s.getRawCount());
             row.setComputedAt(LocalDateTime.now());
 
-            rollupRepo.save(row);
+            ReportDailySummary saved = rollupRepo.save(row);
+            if (plan != null && saved != null && saved.getId() != null)
+                replacementIds.add(saved.getId());
         }
 
         logger.info("Rollup built: client={} loc={} date={} rows={} (source had {} rows, {} duplicates removed)",
                 clientCode, location, reportDate, uniqueByEmp.size(), summaries.size(),
                 summaries.size() - uniqueByEmp.size());
+        return plan != null && !replacementIds.isEmpty() && replacementIds.size()==uniqueByEmp.size()
+                ? new ReportDynamicRollupService.Replacement(plan, replacementIds) : null;
     }
 
     /**

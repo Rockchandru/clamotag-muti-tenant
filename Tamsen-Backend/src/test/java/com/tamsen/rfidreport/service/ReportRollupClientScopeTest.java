@@ -1,6 +1,10 @@
 package com.tamsen.rfidreport.service;
 
 import com.tamsen.rfidreport.repository.EmployeeSwipeRepository;
+import com.tamsen.rfidreport.model.EmployeeFloorSummary;
+import com.tamsen.rfidreport.model.ReportDailySummary;
+import java.util.Map;
+import java.util.Set;
 import com.tamsen.rfidreport.repository.ReportDailySummaryRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -46,6 +50,36 @@ class ReportRollupClientScopeTest {
         producer.buildDailyRollup("T1", "All", date);
         producer.buildDailyRollup("T1", "Site", null);
         verifyNoInteractions(summary, repo);
+    }
+
+    @Test
+    void scheduledReplacementCapturesBeforeDeleteAndFinishesSeparately() {
+        SummaryService summary=mock(SummaryService.class);
+        ReportDailySummaryRepository repo=mock(ReportDailySummaryRepository.class);
+        ReportDynamicRollupService dynamic=mock(ReportDynamicRollupService.class);
+        ReportRollupService producer=new ReportRollupService();
+        ReflectionTestUtils.setField(producer,"summaryService",summary);
+        ReflectionTestUtils.setField(producer,"rollupRepo",repo);
+        ReflectionTestUtils.setField(producer,"dynamicRollup",dynamic);
+        EmployeeFloorSummary employee=mock(EmployeeFloorSummary.class);
+        when(employee.getEmployeeId()).thenReturn("E1");
+        when(summary.getSortedSummariesForClientDateAndLocation("T1",date,"Site")).thenReturn(List.of(employee));
+        var plan=new ReportDynamicRollupService.RefreshPlan("T1","Site",date,1,4,2,3,Map.of(8L,"Z"),true);
+        when(dynamic.captureScheduled("T1","Site",date)).thenReturn(plan);
+        when(repo.save(any(ReportDailySummary.class))).thenAnswer(inv -> {
+            ReportDailySummary row=inv.getArgument(0);row.setId(22L);return row;
+        });
+        var replacement=producer.buildScheduledDailyRollup("T1","Site",date);
+        assertNotNull(replacement);
+        assertEquals(Set.of(22L),replacement.rowIds());
+        var order=inOrder(dynamic,repo);
+        order.verify(dynamic).captureScheduled("T1","Site",date);
+        order.verify(repo).deleteExisting("T1","Site",date);
+        order.verify(repo).save(any(ReportDailySummary.class));
+        verify(dynamic,never()).refreshScheduled(any());
+        when(dynamic.refreshScheduled(replacement)).thenThrow(new IllegalStateException("synthetic"));
+        assertDoesNotThrow(()->producer.completeScheduledDynamicRollup(replacement));
+        verify(dynamic).refreshScheduled(replacement);
     }
 
     @Test

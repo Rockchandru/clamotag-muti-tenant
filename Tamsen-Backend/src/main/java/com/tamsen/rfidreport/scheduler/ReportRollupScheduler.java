@@ -94,7 +94,7 @@ public class ReportRollupScheduler {
             LocalDate day = today.minusDays(i);
             for (String clientCode : clients) {
                 for (String location : safeLocations(clientCode)) {
-                    boolean ok = safeBuild(clientCode, location, day);
+                    boolean ok = safeBuild(clientCode, location, day, true);
                     if (ok) built++; else failed++;
                 }
             }
@@ -113,7 +113,7 @@ public class ReportRollupScheduler {
                         skipped++;
                         continue;
                     }
-                    boolean ok = safeBuild(clientCode, location, day);
+                    boolean ok = safeBuild(clientCode, location, day, false);
                     if (ok) built++; else failed++;
                     sleepQuietly(backfillDelayMs);
                 }
@@ -130,11 +130,16 @@ public class ReportRollupScheduler {
         logger.info("Report rollup cleanup removed {} rows older than {} days", deleted, retentionDays);
     }
 
-    private boolean safeBuild(String clientCode, String location, LocalDate date) {
+    private boolean safeBuild(String clientCode, String location, LocalDate date, boolean recentRefresh) {
         int maxAttempts = 2;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                rollupService.buildDailyRollup(clientCode, location, date);
+                if (recentRefresh) {
+                    var replacement = rollupService.buildScheduledDailyRollup(clientCode, location, date);
+                    rollupService.completeScheduledDynamicRollup(replacement);
+                } else {
+                    rollupService.buildDailyRollup(clientCode, location, date);
+                }
                 return true;
             } catch (Exception ex) {
                 if (attempt < maxAttempts) {
