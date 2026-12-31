@@ -1,5 +1,5 @@
 # Read-only focused UI smoke, local isolated rfid and outbound email disabled.
-param([ValidateSet("All","Master","Tenant","Restricted")][string]$Mode="All")
+param([ValidateSet("All","Master","Tenant","Restricted","Resume")][string]$Mode="All")
 $ErrorActionPreference="Stop"
 $pw=Join-Path $env:TEMP "clamotag-playwright"
 if (-not (Test-Path "$pw\node_modules\playwright\package.json")) { throw "Existing Playwright installation missing" }
@@ -20,19 +20,19 @@ try {
     $env:CLAMOTAG_TEST_URL="http://localhost:5173"
     $env:CLAMOTAG_HEADED="1"
     $env:NODE_PATH="$pw\node_modules"
-    if($Mode -ne "Tenant"){
+    if($Mode -ne "Tenant" -and $Mode -ne "Resume"){
         $master=Get-Credential -Message "Master Admin login"
         if(-not $master){throw "Cancelled"}
         $env:CLAMOTAG_MASTER_USER=$master.UserName
         $env:CLAMOTAG_MASTER_PASSWORD=$master.GetNetworkCredential().Password
     }
-    if($Mode -eq "All" -or $Mode -eq "Tenant"){
+    if($Mode -eq "Resume" -or $Mode -eq "All" -or $Mode -eq "Tenant"){
         $tenant=Get-Credential -Message "Tenant Super Admin login"
         if(-not $tenant){throw "Cancelled"}
         $env:CLAMOTAG_TENANT_USER=$tenant.UserName
         $env:CLAMOTAG_TENANT_PASSWORD=$tenant.GetNetworkCredential().Password
     }
-    if($Mode -eq "All" -or $Mode -eq "Restricted"){
+    if($Mode -eq "Resume" -or $Mode -eq "All" -or $Mode -eq "Restricted"){
         $restricted=Get-Credential -Message "Same-client company or branch restricted login outside selected location's owner (not super admin)"
         if(-not $restricted){throw "Cancelled"}
         $env:CLAMOTAG_RESTRICTED_USER=$restricted.UserName

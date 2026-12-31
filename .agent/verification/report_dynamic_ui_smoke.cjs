@@ -110,16 +110,40 @@ function parseCsv(bytes) {
   return records;
 }
 async function verifyOneCsv(page,expected) {
-  stage="Employee CSV UI value parity";
-  await page.locator("#dynamic-staff-format").selectOption("csv");
-  const [res,download]=await Promise.all([
-    waitApi(page,reportApi+"/export","GET",u=>u.searchParams.get("format")==="csv",150000),
-    page.waitForEvent("download",{timeout:150000}),
-    page.getByRole("button",{name:"Export all",exact:true}).click(),
-  ]);
+  stage="Employee CSV format and button";
+  const format=page.locator("#dynamic-staff-format");
+  await format.selectOption("csv",{timeout:10000});
+  const button=format.locator("xpath=parent::*").locator("button");
+  ensure(await button.count()===1 && await format.inputValue()==="csv","CSV controls missing or ambiguous");
+  ensure(await button.isEnabled(),"CSV export button disabled");
+  const match=req=>{const u=new URL(req.url());return isLocal(u)&&u.pathname.endsWith("/"+reportApi+"/export")&&req.method()==="GET";};
+  const issued=page.waitForRequest(match,{timeout:12000}).catch(()=>null);
+  const file=page.waitForEvent("download",{timeout:150000}).catch(()=>null);
+  await button.click({timeout:10000});
+  stage="Employee CSV request";
+  const req=await issued;
+  ensure(req,"No local export GET after click");
+  const params=new URL(req.url()).searchParams;
+  ensure(params.get("format")==="csv" && params.get("employeeId")===expected.employeeId &&
+    params.get("locationId")===String(expected.locationId) && params.get("fromDate")===date &&
+    params.get("toDate")===date,"CSV request filters differ from Employee report");
+  stage="Employee CSV response";
+  const res=await req.response();
+  ensure(res,"CSV request failed before HTTP response");
+  console.log("Employee CSV HTTP",res.status());
+  ensure(res.ok(),"CSV export HTTP "+res.status());
+  stage="Employee CSV browser download";
+  const download=await file;
+  ensure(download,"HTTP success but no browser download. Check UI export error and active session.");
   try {
-    ensure(res.ok(),"CSV export HTTP "+res.status());
-    const records=parseCsv(await res.body());
+    ensure(download.suggestedFilename().endsWith(".csv"),"Expected a CSV download");
+    stage="Employee CSV file read";
+    const stream=await download.createReadStream();
+    ensure(stream,"CSV download stream unavailable");
+    const chunks=[];
+    for await(const chunk of stream)chunks.push(chunk);
+    stage="Employee CSV values";
+    const records=parseCsv(Buffer.concat(chunks));
     ensure(records.length===2,"Single employee CSV row count mismatch");
     const header=records[0],row=records[1];
     for(const [name,value] of [["Actual",expected.total],["Expected",expected.expected],["Missing",expected.missing],["Raw",expected.rawCount],["Days",expected.employeeDays],
@@ -131,10 +155,10 @@ async function verifyOneCsv(page,expected) {
 }
 async function main() {
   ensure(env.CLAMOTAG_ISOLATED_DB==="YES"&&isLocal(base)&&clientCode&&wanted&&/^\d{4}-\d{2}-\d{2}$/.test(date||"")
-    &&["All","Master","Tenant","Restricted"].includes(mode),"Local preconditions missing");
+    &&["All","Master","Tenant","Restricted","Resume"].includes(mode),"Local preconditions missing");
   browser=await chromium.launch({headless:env.CLAMOTAG_HEADED!=="1"});
   let masterResult,verified,tenantId;
-  if(mode!=="Tenant"){
+  if(mode!=="Tenant"&&mode!=="Resume"){
     const mc=await browser.newContext();
     const page=await mc.newPage();
     stage="Master login and selected tenant";
@@ -176,13 +200,20 @@ async function main() {
     }
     await mc.close();
   }
-  if(mode==="All"||mode==="Tenant"){
+  if(mode==="All"||mode==="Tenant"||mode==="Resume"){
     const tc=await browser.newContext(),page=await tc.newPage();
     stage="Tenant login";
     const user=await login(page,"Tenant");
     if(tenantId)ensure(String(user.tenantId)===String(tenantId),"Tenant differs from Master selected scope");
     tenantId=user.tenantId;
-    const summary=await apply(page,tenantId,verified?.id,"summary","Summary Report");
+    let summary;
+    if(mode==="Resume"){
+      stage="Tenant prepared employee selection";
+      verified=await config(tc,user,tenantId);
+      const data=await body(await api(tc,user,reportApi,{tenantId,locationId:verified.id,fromDate:date,toDate:date,page:0,size:1}),"Employee lookup");
+      ensure(data.ready && data.rows.length===1 && data.rows[0].locationId===verified.id,"No prepared employee for this source/day");
+      summary={data,locationId:verified.id};
+    }else summary=await apply(page,tenantId,verified?.id,"summary","Summary Report");
     if(masterResult){
       ensure(summary.data.total===masterResult.data.total&&summary.data.rows.every(r=>
         masterResult.data.rows.some(x=>x.locationId===r.locationId&&x.employeeId===r.employeeId&&
@@ -200,10 +231,10 @@ async function main() {
     const selected=await apply(page,tenantId,summary.locationId,"tower","Tower Report",example.employeeId,tower.towerId);
     ensure(selected.data.total===1&&selected.data.rows[0].towers.length===1&&selected.data.rows[0].total===tower.count,
       "Tower report count differs from Summary");
-    console.log("PASS tenant Summary/Employee/Tower matching result");
+    console.log("PASS employee and tower values match summary data");
     await tc.close();
   }
-  if(mode==="All"||mode==="Restricted"){
+  if(mode==="All"||mode==="Restricted"||mode==="Resume"){
     const rc=await browser.newContext(),page=await rc.newPage();
     stage="Same-client restricted login";
     const user=await login(page,"Restricted");
@@ -235,6 +266,6 @@ async function main() {
 }
 main().catch(err=>{
   console.error("FAIL at stage:",stage);
-  console.error(err instanceof SmokeFailure?err.message:"Unexpected local browser/UI/API failure; inspect backend without sharing secrets or private rows.");
+  console.error(err instanceof SmokeFailure?err.message:err?.name==="TimeoutError"?"Timed out at the stage above.":"Local browser or API error at the stage above.");
   process.exitCode=1;
 }).finally(async()=>{if(browser)await browser.close();});
