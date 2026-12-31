@@ -21,10 +21,13 @@ for name in ("VALID_OWNERSHIP", "SCOPE_PREDICATE"):
 for name in ("PERMITTED", "ROOMS", "COUNT_SQL", "PAGE_SQL", "COUNTED_PAGE_SQL"):
     q[name] = constant(offline_java, name, q)
 
-def sql(name):
+def sql(name, baseline=False):
     # SQLite's fixture TEXT collation is binary. Implement MariaDB functions below.
-    return re.sub(r'\bBINARY\s+', '', q[name]).replace(
-        "CONVERT(p.location USING utf8) COLLATE utf8_unicode_ci", "p.location")
+    statement = re.sub(r'\bBINARY\s+', '', q[name])
+    statement = re.sub(r"CONVERT\(([^()]+) USING utf8\) COLLATE utf8_unicode_ci", r"\1", statement)
+    if baseline:
+        statement = re.sub(r"\s+AND \(:locationId IS NULL OR \(\s+e.location = :sourceLocation\s+AND e.date >= :historyFrom\)\)", "", statement)
+    return statement
 
 db = sqlite3.connect(":memory:")
 db.create_function("LOCATE", 2, lambda needle, s: s.find(needle) + 1 if s is not None else None)
@@ -81,8 +84,13 @@ def run(**overrides):
              towerId=None, roomSearch="", toDate="2025-01-10", start="2025-01-10 00:00:00",
              end="2025-01-11 00:00:00", limit=25, offset=0)
     p.update(overrides)
-    counts = db.execute(sql("COUNT_SQL"), p).fetchone()
-    old_rows = db.execute(sql("PAGE_SQL"), p).fetchall()
+    selected = db.execute(sql("PERMITTED"), p).fetchall() if p["locationId"] is not None else []
+    p["sourceLocation"] = selected[0][1] if len(selected) == 1 else None
+    p["historyFrom"] = selected[0][3] if len(selected) == 1 else None
+    counts = db.execute(sql("COUNT_SQL", baseline=True), p).fetchone()
+    old_rows = db.execute(sql("PAGE_SQL", baseline=True), p).fetchall()
+    assert db.execute(sql("COUNT_SQL"), p).fetchone() == counts
+    assert db.execute(sql("PAGE_SQL"), p).fetchall() == old_rows
     counted = db.execute(sql("COUNTED_PAGE_SQL"), p).fetchall()
     new_counts = counted[0][6:9] if counted else (0, 0, 0)
     new_rows = [r[:5] for r in counted

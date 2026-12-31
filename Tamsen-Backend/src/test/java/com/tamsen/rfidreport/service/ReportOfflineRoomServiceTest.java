@@ -37,24 +37,28 @@ class ReportOfflineRoomServiceTest {
     @Test
     void rejectsLocationOutsideVerifiedScope() {
         scope();
-        when(jdbc.queryForObject(startsWith("SELECT COUNT(*) FROM ("), any(MapSqlParameterSource.class),
-                eq(Long.class))).thenReturn(0L);
+        when(jdbc.query(startsWith("SELECT p.location, p.verified_from FROM ("), any(MapSqlParameterSource.class),
+                any(RowMapper.class))).thenReturn(List.of());
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomMessageException.class,
                 () -> service.list(1, null, null, 2L, null, day, day, "", 0, 25)).getStatus());
         verify(scopes).requireSchema();
-        verify(jdbc).queryForObject(startsWith("SELECT COUNT(*) FROM ("),
-                any(MapSqlParameterSource.class), eq(Long.class));
+        verify(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
         verifyNoMoreInteractions(jdbc);
     }
 
     @Test
     void rejectsTowerOutsideSelectedLocation() {
         scope();
+        when(jdbc.query(startsWith("SELECT p.location, p.verified_from FROM ("), any(MapSqlParameterSource.class),
+                any(RowMapper.class))).thenReturn(List.of(new ReportOfflineRoomService.VerifiedLocation("Site", day.minusDays(10))));
         when(jdbc.queryForObject(startsWith("SELECT COUNT(*) FROM ("), any(MapSqlParameterSource.class),
-                eq(Long.class))).thenReturn(1L, 0L);
+                eq(Long.class))).thenReturn(0L);
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomMessageException.class,
                 () -> service.list(1, null, null, 1L, 99L, day, day, "", 0, 25)).getStatus());
-        verify(jdbc, times(2)).queryForObject(startsWith("SELECT COUNT(*) FROM ("),
+        verify(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        verify(jdbc).queryForObject(startsWith("SELECT COUNT(*) FROM ("),
                 any(MapSqlParameterSource.class), eq(Long.class));
         verifyNoMoreInteractions(jdbc);
     }
@@ -86,6 +90,23 @@ class ReportOfflineRoomServiceTest {
                 any(MapSqlParameterSource.class), any(RowMapper.class));
         verify(jdbc, never()).query(eq(ReportOfflineRoomService.PAGE_SQL),
                 any(MapSqlParameterSource.class), any(RowMapper.class));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test
+    void selectedLocationBindsVerifiedSourceAndHistoricalStartNotReportStart() {
+        scope();
+        var verified = day.minusDays(100);
+        doReturn(List.of(new ReportOfflineRoomService.VerifiedLocation("Site", verified)))
+                .when(jdbc).query(startsWith("SELECT p.location, p.verified_from FROM ("),
+                        any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of()).when(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        service.list(1, null, null, 1L, null, day, day, "", 0, 25);
+        verify(jdbc).query(eq(ReportOfflineRoomService.COUNTED_PAGE_SQL),
+                argThat((MapSqlParameterSource p) -> "Site".equals(p.getValue("sourceLocation"))
+                        && verified.equals(p.getValue("historyFrom"))
+                        && day.equals(p.getValue("fromDate"))), any(RowMapper.class));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

@@ -45,11 +45,14 @@ public class ReportOfflineRoomService {
                                 THEN TIMESTAMP(e.date, e.time_from_device)
                                 ELSE NULL END) AS last_punch
                 FROM permitted p
-                JOIN main e ON e.client_code = :clientCode
+                JOIN main e ON e.client_code = CONVERT(:clientCode USING utf8) COLLATE utf8_unicode_ci
                            AND BINARY e.client_code = BINARY p.source_client_code
                            AND e.location = CONVERT(p.location USING utf8) COLLATE utf8_unicode_ci
                            AND BINARY e.location = BINARY p.location
                 WHERE e.date >= p.verified_from AND e.date <= :toDate
+                  AND (:locationId IS NULL OR (
+                       e.location = CONVERT(:sourceLocation USING utf8) COLLATE utf8_unicode_ci
+                       AND e.date >= :historyFrom))
                   AND e.time_of_sheet_update < :end
                   AND e.room_number IS NOT NULL AND TRIM(e.room_number) <> ''
                   AND (:roomSearch = '' OR LOCATE(:roomSearch, e.room_number) > 0)
@@ -106,6 +109,7 @@ public class ReportOfflineRoomService {
     public record Result(List<Room> rows, long total, int page, int size, Counts summary,
                          LocalDate fromDate, LocalDate toDate, String timeZone) {}
 
+    record VerifiedLocation(String sourceLocation, LocalDate verifiedFrom) {}
     record CountedRoom(Room room, Counts counts, long rowNumber, boolean reported) {}
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -163,9 +167,19 @@ public class ReportOfflineRoomService {
                 .addValue("end", Timestamp.valueOf(toDate.plusDays(1).atStartOfDay()));
 
         // Reject an explicitly selected ID outside the verified scope; never fall back to All.
+        // Bind the already authorized location and full verified history start as constants.
+        // These redundant coarse predicates allow the optimizer to consider the existing
+        // (client_code, location, date) index; the exact ownership join remains mandatory.
+        params.addValue("sourceLocation", null, Types.VARCHAR)
+                .addValue("historyFrom", null, Types.DATE);
         if (locationId != null) {
-            Long count = jdbc.queryForObject("SELECT COUNT(*) FROM (" + PERMITTED + ") p", params, Long.class);
-            if (count == null || count != 1) throw denied("Location is not permitted for this period.");
+            List<VerifiedLocation> selected = jdbc.query(
+                    "SELECT p.location, p.verified_from FROM (" + PERMITTED + ") p", params,
+                    (rs, i) -> new VerifiedLocation(rs.getString("location"),
+                            rs.getDate("verified_from").toLocalDate()));
+            if (selected.size() != 1) throw denied("Location is not permitted for this period.");
+            params.addValue("sourceLocation", selected.get(0).sourceLocation(), Types.VARCHAR)
+                    .addValue("historyFrom", selected.get(0).verifiedFrom(), Types.DATE);
         }
         if (towerId != null) {
             Long count = jdbc.queryForObject("""
