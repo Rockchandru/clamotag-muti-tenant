@@ -10,6 +10,7 @@ import ReportLocationConfigPage from "../pages/rfid-report/report model/ReportLo
 import OfflineRoomReportPage from "../pages/rfid-report/report model/OfflineRoomReportPage";
 import DesignationRoomScopedPage from "../pages/rfid-report/report model/DesignationRoomScopedPage";
 import NightReportScopedPage from "../pages/rfid-report/report model/NightReportScopedPage";
+import DynamicStaffReportPage from "../pages/rfid-report/report model/DynamicStaffReportPage";
 import EmployeeReportPage from "../pages/rfid-report/report model/EmployeeReportPage";
 import NonPunchingReportPage from "../pages/rfid-report/report model/NonPunchingReportPage";
 import RoomReportPage from "../pages/rfid-report/report model/RoomReportpage";
@@ -1712,7 +1713,7 @@ export const publicRoutes = [
 		path: all_routes.employeeReport,
 		element: (
 			<Suspense fallback={suspenseFallback}>
-				<EmployeeReportPage />
+				{import.meta.env.VITE_DYNAMIC_STAFF_REPORTS === "true" ? <RequireModuleAccess module={MODULE.REPORTS}><DynamicStaffReportPage mode="employee" /></RequireModuleAccess> : <EmployeeReportPage />}
 			</Suspense>
 		),
 
@@ -1723,7 +1724,7 @@ export const publicRoutes = [
 		path: all_routes.summaryReport,
 		element: (
 			<Suspense fallback={suspenseFallback}>
-				<SummaryReportPage />
+				{import.meta.env.VITE_DYNAMIC_STAFF_REPORTS === "true" ? <RequireModuleAccess module={MODULE.REPORTS}><DynamicStaffReportPage mode="summary" /></RequireModuleAccess> : <SummaryReportPage />}
 			</Suspense>
 		),
 
@@ -1734,7 +1735,7 @@ export const publicRoutes = [
 		path: all_routes.towerReport,
 		element: (
 			<Suspense fallback={suspenseFallback}>
-				<TowerReportPage />
+				{import.meta.env.VITE_DYNAMIC_STAFF_REPORTS === "true" ? <RequireModuleAccess module={MODULE.REPORTS}><DynamicStaffReportPage mode="tower" /></RequireModuleAccess> : <TowerReportPage />}
 			</Suspense>
 		),
 
