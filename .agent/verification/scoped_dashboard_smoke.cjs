@@ -8,6 +8,7 @@ const code=(env.CLAMOTAG_TEST_CLIENT_CODE||"").trim();
 const date=(env.CLAMOTAG_REPORT_DATE||"").trim();
 const excluded=(env.CLAMOTAG_DIAGNOSTIC_LOCATION||"").trim();
 const own=(env.CLAMOTAG_EXPECTED_OWN_LOCATION||"").trim();
+const mode=env.CLAMOTAG_SCOPED_DASHBOARD_MODE||"All";
 let browser,stage="preflight";
 class Failure extends Error {}
 function check(ok,msg){if(!ok)throw new Failure(msg);}
@@ -40,34 +41,84 @@ async function login(context,kind){
   console.log("PASS",kind,"login");
   return {user,page};
 }
+function hasGrant(permissions,module){
+  const values=typeof permissions==="string"?permissions.split(",").map(v=>v.trim()):permissions;
+  if(!Array.isArray(values))return "UNKNOWN";
+  return values.includes("view_"+module)||values.includes("allow_all_"+module)?"YES":"NO";
+}
+// JWT payload inspected locally for diagnostics only. Server response remains authoritative.
+function permissionDiagnostics(user){
+  let claims={};
+  try{claims=JSON.parse(Buffer.from(user.accessToken.split(".")[1],"base64url").toString("utf8"));}catch{}
+  const mainModule=Array.isArray(user.modules)?user.modules.find(m=>String(m?.moduleName).toLowerCase()==="main"):null;
+  console.log("Restricted Main module login grant:",hasGrant(user.permissions,"main"));
+  console.log("Restricted Main module JWT grant:",hasGrant(claims?.permissions,"main"));
+  console.log("Restricted Reports module JWT grant:",hasGrant(claims?.permissions,"reports"));
+  console.log("Restricted Main menu view:",mainModule?mainModule.canView===true?"YES":"NO":"UNKNOWN");
+}
+async function dashboardResult(res,label){
+  if(res.ok())return res.json();
+  let message="";
+  try{const b=await res.json();message=typeof b?.message==="string"?b.message:"";}catch{}
+  // Never print arbitrary server response bodies, identifiers, JWTs or customer rows.
+  const reason=message.includes("required permission 'view_main'")?"MAIN_VIEW_PERMISSION_REQUIRED":
+    message.includes("Authenticated report context is missing")?"AUTH_CONTEXT_MISSING":
+    message.includes("Requested tenant does not match")||message.includes("account belongs to tenant")?"TENANT_SCOPE_MISMATCH":
+    message.includes("Tenant is inactive or")?"TENANT_INACTIVE_OR_CLIENT_IDENTITY":
+    message.includes("Requested company is outside")||message.includes("Company scope is required")?"COMPANY_SCOPE_MISSING_OR_DENIED":
+    message.includes("Requested branch is outside")?"BRANCH_SCOPE_MISSING_OR_DENIED":
+    message.includes("Branch is not in the permitted active company")?"BRANCH_HIERARCHY_INVALID":
+    message.includes("Company is inactive")||message.includes("Company is not in the active tenant")?"COMPANY_HIERARCHY_INVALID":
+    message.includes("restricted authenticated tenant account")?"RESTRICTED_ROLE_REQUIRED":
+    res.status()===503?"SCOPED_DATA_UNAVAILABLE":"UNCLASSIFIED";
+  console.log("Scoped dashboard diagnostic:",reason);
+  throw new Failure(label+" HTTP "+res.status()+" "+reason);
+}
 const legacy=["dashboard-summary/fast","debug/latest-activeunits-date","total-deployed-locations","total-active-devices",
   "total-punches","overall-active-staff","DashboardSummary","location-details","device-status-summary","device-summary",
   "device-details","punch-details","staff-details","staff-lists","attendance-trend","punch-trends","location-overview",
   "punch-summary","staff-summary","staff-summary-full","performance/top","performance/low","performance/compliance"];
 async function main(){
-  check(env.CLAMOTAG_ISOLATED_DB==="YES"&&code&&excluded&&/^\d{4}-\d{2}-\d{2}$/.test(date),
+  check(env.CLAMOTAG_ISOLATED_DB==="YES"&&code&&(mode==="Diagnose"||excluded)&&["All","Resume","Diagnose"].includes(mode)&&/^\d{4}-\d{2}-\d{2}$/.test(date),
     "Missing isolated-local preconditions");
   browser=await chromium.launch({headless:env.CLAMOTAG_HEADED!=="1"});
+  if(mode==="Diagnose"){
+    const rc=await browser.newContext();
+    stage="Restricted permission and scope diagnostic";
+    const {user}=await login(rc,"RESTRICTED");
+    permissionDiagnostics(user);
+    const res=await request(rc,user,"dashboard-summary/scoped",{from:date,to:date,page:0,size:10});
+    await dashboardResult(res,"Restricted scoped API");
+    console.log("PASS restricted scoped API HTTP 200; run Resume for UI and isolation checks.");
+    await rc.close();
+    return;
+  }
   const tc=await browser.newContext();
-  stage="Tenant wide dashboard and verified source";
+  stage="Tenant verified source";
   const {user:tenant}=await login(tc,"TENANT");
   const mapping=await json(await request(tc,tenant,"report-location-config/locations",
     {tenantId:tenant.tenantId,q:excluded,page:0,size:100}),"Ownership");
   const other=mapping.rows.filter(r=>r.location===excluded&&r.status==="ACTIVE");
   check(mapping.total<=100&&other.length===1,"Excluded source must have exactly one verified active owner");
-  const fast=await json(await request(tc,tenant,"dashboard-summary/fast",{start:date,end:date}),"Tenant fast");
-  check(Array.isArray(fast.locationOverview)&&Number.isFinite(fast.totalPunches),"Tenant dashboard contract mismatch");
-  console.log("PASS Tenant wide dashboard summary");
-  await tc.close();
+  if(mode==="All"){
+    stage="Tenant wide dashboard";
+    const fast=await json(await request(tc,tenant,"dashboard-summary/fast",{start:date,end:date}),"Tenant fast");
+    check(Array.isArray(fast.locationOverview)&&Number.isFinite(fast.totalPunches),"Tenant dashboard contract mismatch");
+    console.log("PASS Tenant wide dashboard summary");
+    await tc.close();
 
-  const mc=await browser.newContext();
-  stage="Master existing global and chosen tenant path";
-  const {user:master}=await login(mc,"MASTER");
-  const global=await json(await request(mc,master,"dashboard-summary/fast",{start:date,end:date},null),"Master global fast");
-  const selected=await json(await request(mc,master,"dashboard-summary/fast",{start:date,end:date}),"Master selected fast");
-  check(Array.isArray(global.locationOverview)&&selected.totalPunches===fast.totalPunches,"Master dashboard contract or selected parity mismatch");
-  console.log("PASS Master global and selected tenant dashboard summary parity");
-  await mc.close();
+    const mc=await browser.newContext();
+    stage="Master existing global and chosen tenant path";
+    const {user:master}=await login(mc,"MASTER");
+    const global=await json(await request(mc,master,"dashboard-summary/fast",{start:date,end:date},null),"Master global fast");
+    const selected=await json(await request(mc,master,"dashboard-summary/fast",{start:date,end:date}),"Master selected fast");
+    check(Array.isArray(global.locationOverview)&&selected.totalPunches===fast.totalPunches,"Master dashboard contract or selected parity mismatch");
+    console.log("PASS Master global and selected tenant dashboard summary parity");
+    await mc.close();
+  }else{
+    await tc.close();
+    console.log("NOTICE Resume: skipped previously passed wide dashboard tests; verified source lookup only.");
+  }
 
   const rc=await browser.newContext();
   stage="Same-client company/branch restricted login";
@@ -76,6 +127,11 @@ async function main(){
   check(Number(user.companyId)!==Number(other[0].companyId)||
     (user.userType!=="COMPANY_ADMIN"&&Number(user.branchId)>0&&Number(user.branchId)!==Number(other[0].branchId)),
     "Excluded location is not outside restricted scope");
+  stage="Restricted permission and scope preflight";
+  permissionDiagnostics(user);
+  const preflight=await request(rc,user,"dashboard-summary/scoped",{from:date,to:date,page:0,size:10});
+  await dashboardResult(preflight,"Restricted scoped API");
+  console.log("PASS restricted scoped API preflight");
   stage="New scoped dashboard UI";
   await page.waitForURL(u=>u.pathname!=="/login",{timeout:120000});
   const initial=wait(page,"dashboard-summary/scoped").catch(()=>null);
@@ -84,7 +140,7 @@ async function main(){
   await heading.waitFor({state:"visible",timeout:120000});
   const first=await initial;
   check(first,"No scoped dashboard request");
-  check(first.ok(),"Initial scoped dashboard HTTP "+first.status()+" (requires Main module view permission)");
+  if(!first.ok())await dashboardResult(first,"Initial scoped dashboard");
   const from=page.locator("#scoped-dashboard-from"),to=page.locator("#scoped-dashboard-to");
   let res=first;
   if(await from.inputValue()!==date||await to.inputValue()!==date){
@@ -92,7 +148,7 @@ async function main(){
     [res]=await Promise.all([wait(page,"dashboard-summary/scoped","GET",u=>u.searchParams.get("from")===date&&u.searchParams.get("to")===date),
       page.getByRole("button",{name:"Apply",exact:true}).click({timeout:120000})]);
   }
-  const data=await json(res,"Scoped dashboard");
+  const data=await dashboardResult(res,"Scoped dashboard");
   check(data.from===date&&data.to===date&&Number.isFinite(data.locations)&&data.rows.length===Math.min(10,data.locations),
     "Scoped date or first-page mismatch");
   check(await page.getByRole("combobox",{name:"Select tenant scope"}).count()===0,"Unexpected restricted tenant selector");
