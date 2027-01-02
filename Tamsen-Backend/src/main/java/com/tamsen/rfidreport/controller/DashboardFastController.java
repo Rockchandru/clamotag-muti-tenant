@@ -1,5 +1,7 @@
 package com.tamsen.rfidreport.controller;
 import com.tamsen.rfidreport.dto.DashboardSummaryRangeDto;
+import com.tamsen.rfidreport.config.DashboardAccess;
+import com.tamsen.rfidreport.exception.CustomMessageException;
 import com.tamsen.rfidreport.service.DashboardDailyRollupService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,8 +57,10 @@ public class DashboardFastController {
         LocalDate rangeEnd   = end != null ? end : date;
 
         try {
-            DashboardSummaryRangeDto dto = rollupService.getRangeSummary(clientCode, rangeStart, rangeEnd);
+            DashboardSummaryRangeDto dto = rollupService.getRangeSummary(DashboardAccess.requireTenantWide(clientCode), rangeStart, rangeEnd);
             return ResponseEntity.ok(dto);
+        } catch (CustomMessageException ex) {
+            return ResponseEntity.status(ex.getStatus()).body(java.util.Map.of("status", "error", "message", ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             // e.g. range too large - see MAX_RANGE_DAYS in DashboardDailyRollupService
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(

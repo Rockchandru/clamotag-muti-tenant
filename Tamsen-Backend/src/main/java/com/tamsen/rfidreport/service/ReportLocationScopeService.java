@@ -88,6 +88,16 @@ public class ReportLocationScopeService {
      */
     public Scope resolve(long expectedTenantId, Long requestedCompany, Long requestedBranch,
                          String action) {
+        return resolveWithPermission(expectedTenantId, requestedCompany, requestedBranch, "reports", action);
+    }
+
+    // Dashboard belongs to the existing Main module, not the Reports permission.
+    Scope resolveDashboard(long expectedTenantId) {
+        return resolveWithPermission(expectedTenantId, null, null, "main", "view");
+    }
+
+    private Scope resolveWithPermission(long expectedTenantId, Long requestedCompany, Long requestedBranch,
+                                        String module, String action) {
         TenantScope selected = TenantContext.getTenantScope();
         Long actor = TenantContext.getUserId();
         if (actor == null || actor <= 0 || selected == null) {
@@ -101,7 +111,7 @@ public class ReportLocationScopeService {
             throw denied("Requested tenant does not match the authenticated tenant scope.");
         }
         auth.assertTenantAccess(expectedTenantId);
-        auth.assertModulePermission("reports", action);
+        auth.assertModulePermission(module, action);
         List<String> clientCodes = jdbc.query("""
                 SELECT client_code FROM tenants
                 WHERE id = :tenantId AND status = 'ACTIVE' AND deleted_at IS NULL

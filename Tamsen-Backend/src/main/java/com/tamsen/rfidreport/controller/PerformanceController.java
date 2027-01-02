@@ -1,6 +1,7 @@
 package com.tamsen.rfidreport.controller;
 
 import com.tamsen.rfidreport.config.TenantContext;
+import com.tamsen.rfidreport.config.DashboardAccess;
 import com.tamsen.rfidreport.config.TenantScope;
 import com.tamsen.rfidreport.exception.CustomMessageException;
 import com.tamsen.rfidreport.service.MasterDashboardPerformanceService;
@@ -100,6 +101,7 @@ public class PerformanceController {
                     return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Client scope mismatch"));
                 }
             }
+            DashboardAccess.requireTenantWide(requestedClient);
             LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
             LocalDate f = from == null ? today.minusDays(30) : from;
             LocalDate t = to == null ? today : to;

@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import ScopedDashboard from "./ScopedDashboard";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { setNavigateToLogin } from "../../api";
@@ -27,11 +28,7 @@ import ChartFour from "./chart/chart4";
 import { formatNumberIndian } from "./utils/DashboardUtils";
 
 const Dashboard = () => {
-  /* Theme */
-  const theme = useAppSelector((state: any) => {
-    return state.theme.themeSettings["data-bs-theme"];
-  });
-
+  const user = useAppSelector((state) => state.auth.user);
   const navigate = useNavigate();
   /* ------------------ UnAuthorized handle --------------- */
   useEffect(() => {
@@ -41,6 +38,18 @@ const Dashboard = () => {
       });
     });
   }, [navigate]);
+
+  if (!user) return null;
+  const wide = user.userType === "MASTERADMIN" || user.userType === "SUPERADMIN";
+  return wide ? <TenantWideDashboard /> : <ScopedDashboard
+    key={JSON.stringify([user.username, user.tenantId, user.companyId, user.branchId, user.selectedRoleId])} />;
+};
+
+const TenantWideDashboard = () => {
+  /* Theme */
+  const theme = useAppSelector((state: any) => {
+    return state.theme.themeSettings["data-bs-theme"];
+  });
 
   /* States */
 

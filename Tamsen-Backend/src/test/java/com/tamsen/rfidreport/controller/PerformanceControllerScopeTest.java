@@ -85,6 +85,7 @@ class PerformanceControllerScopeTest {
     }
 
     @Test void tenantUsesOwnClientScopeAndExistingService() {
+        TenantContext.setTenantSuperAdmin(true);
         TenantContext.setTenantScope(TenantScope.client("TEST-A", 1L));
         var expected = result(List.<RoleComplianceDTO>of());
         when(performanceService.getRoleCompliance(from, to, "SITE-X", "TEST-A", 2, 10)).thenReturn(expected);
@@ -92,6 +93,18 @@ class PerformanceControllerScopeTest {
         assertEquals(HttpStatus.OK, r.getStatusCode());
         assertSame(expected, r.getBody());
         verifyNoInteractions(masterPerformanceService);
+    }
+
+    @Test void restrictedRolesCannotReadMixedTenantPerformance() {
+        TenantContext.setTenantScope(TenantScope.client("TEST-A", 1L));
+        TenantContext.setCompanyAdmin(true);
+        assertEquals(HttpStatus.FORBIDDEN, controller.getTopPerformingStaff(
+                null, null, from, to, null, "TEST-A", 1, 10).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getLowPerformingStaff(
+                null, null, from, to, "SITE-X", null, 1, 10).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getRoleCompliance(
+                null, null, from, to, null, null, 1, 10).getStatusCode());
+        verifyNoInteractions(performanceService, masterPerformanceService);
     }
 
     @Test void tenantCannotOverrideClientOrUseGlobalScope() {

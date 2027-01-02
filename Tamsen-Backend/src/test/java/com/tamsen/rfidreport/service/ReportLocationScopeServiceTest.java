@@ -124,4 +124,20 @@ class ReportLocationScopeServiceTest {
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(CustomMessageException.class,
                 () -> service.resolve(1, 10L, 101L, "view")).getStatus());
     }
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    @Test
+    void dashboardUsesMainPermissionAndAuthenticatedCompanyBranch() {
+        login("BRANCH_MANAGER", 1, 10L, 100L);
+        doReturn(List.of("SYNTH")).when(jdbc).query(contains("FROM tenants"),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        doReturn(List.of(10L)).when(jdbc).query(contains("FROM branches b"),
+                any(MapSqlParameterSource.class), any(RowMapper.class));
+        when(jdbc.queryForObject(contains("FROM companies"), any(MapSqlParameterSource.class), eq(Long.class)))
+                .thenReturn(1L);
+        var scope = service.resolveDashboard(1);
+        assertEquals(10L, scope.companyId());
+        assertEquals(100L, scope.branchId());
+        verify(auth).assertModulePermission("main", "view");
+        verify(auth, never()).assertModulePermission("reports", "view");
+    }
 }

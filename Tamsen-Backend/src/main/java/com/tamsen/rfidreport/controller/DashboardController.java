@@ -1,6 +1,7 @@
 package com.tamsen.rfidreport.controller;
 
 import com.tamsen.rfidreport.config.JwtUtil;
+import com.tamsen.rfidreport.config.DashboardAccess;
 import com.tamsen.rfidreport.config.TenantContext;
 import com.tamsen.rfidreport.dto.*;
 import com.tamsen.rfidreport.repository.ActiveUnitRepository;
@@ -66,6 +67,7 @@ public class DashboardController {
     @GetMapping("/debug/latest-activeunits-date")
     public ResponseEntity<Map<String, Object>> debugLatestDate(
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         LocalDate latest = actrepository.findLatestCreatedDateForClient(normalizeClient(clientCode));
         Map<String, Object> m = new HashMap<>();
         m.put("clientCode", clientCode);
@@ -83,6 +85,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(
                 Map.of("totalDeployedLocations",
                         dashservice.totalDeployedLocations(date, start, end, clientCode)));
@@ -94,6 +97,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(
                 Map.of("totalActiveDevices",
                         dashservice.totalActiveDevices(date, start, end, clientCode)));
@@ -105,6 +109,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(
                 Map.of("totalPunches",
                         dashservice.totalPunches(date, start, end, clientCode)));
@@ -116,6 +121,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(
                 Map.of("overallActiveStaff",
                         dashservice.overallActiveStaff(date, start, end, clientCode)));
@@ -127,6 +133,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getDashboardSummary(date, start, end, clientCode));
     }
 
@@ -153,12 +160,14 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.fetchLocationDetails(date, start, end, clientCode));
     }
 
     @GetMapping("/device-status-summary")
     public ResponseEntity<DeviceStatusSummaryDto> getDeviceStatusSummary(
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getDeviceStatusSummary(clientCode));
     }
 
@@ -166,6 +175,7 @@ public class DashboardController {
     public ResponseEntity<List<DeviceDetailDto>> deviceSummary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.fetchDeviceSummaryByLocation(date, clientCode));
     }
 
@@ -174,6 +184,7 @@ public class DashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) String clientCode,
             @RequestParam(required = false) String location) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.fetchDeviceDetails(date, clientCode, location));
     }
 
@@ -195,6 +206,7 @@ public class DashboardController {
     public ResponseEntity<List<PunchDetailDto>> punchDetails(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.fetchPunchSummaryByLocation(date, clientCode));
     }
 
@@ -223,6 +235,7 @@ public class DashboardController {
             @RequestParam(required = false) String clientCode,
             @RequestParam(required = false) String location,
             @RequestParam(required = false, defaultValue = "true") boolean activeOnly) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.fetchStaffSummaryByLocation(clientCode, location, activeOnly));
     }
 
@@ -232,6 +245,7 @@ public class DashboardController {
             @RequestParam(required = false) String location,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String name) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getStaffList(clientCode, location, status, name));
     }
 
@@ -243,6 +257,7 @@ public class DashboardController {
     public ResponseEntity<List<AttendanceTrendDto>> getAttendanceTrend(
             @RequestParam(required = false) String clientCode,
             @RequestParam(defaultValue = "30") int days) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getAttendanceTrend(clientCode, days));
     }
 
@@ -256,8 +271,9 @@ public class DashboardController {
             HttpServletRequest request,
             @RequestParam(required = false) String clientCode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         try {
-            String resolvedClient = resolveClientCode(clientCode, authentication, request);
+            String resolvedClient = clientCode;
             if (resolvedClient == null && !TenantContext.isMasterAdmin()) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(new ApiResponse<>(false, "Missing client code in token", null));
@@ -281,48 +297,6 @@ public class DashboardController {
         }
     }
 
-    private String resolveClientCode(String requestParam,
-                                     Authentication authentication,
-                                     HttpServletRequest request) {
-        // 1. Explicit request param (non-blank)
-        if (requestParam != null && !requestParam.isBlank())
-            return requestParam.trim();
-
-        // 2. Authentication details
-        if (authentication != null) {
-            Object details = authentication.getDetails();
-            if (details instanceof String s && !s.isBlank())
-                return s;
-            if (details instanceof Map<?, ?> map) {
-                Object cc = map.get("clientCode");
-                if (cc == null) cc = map.get("client_code");
-                if (cc != null && !cc.toString().isBlank()) return cc.toString();
-            }
-        }
-
-        // 3. Request attribute set by JwtAuthFilter
-        Object attr = request.getAttribute("clientCode");
-        if (attr != null)
-            return attr.toString().isBlank() ? null : attr.toString();
-
-        // 4. Custom header
-        String header = request.getHeader("X-Client-Code");
-        if (header != null && !header.isBlank())
-            return header.trim();
-
-        // 5. Parse JWT directly (last resort)
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            try {
-                String cc = jwtUtil.getClientCode(authHeader.substring(7));
-                if (cc != null && !cc.isBlank()) return cc.trim();
-            } catch (Exception ignored) {}
-        }
-
-        return null;
-    }
-
-
     // =========================================================================
 // LOCATION OVERVIEW — FIXED
 // Accepts `date` param, forwards to service directly
@@ -333,6 +307,7 @@ public class DashboardController {
             @RequestParam(required = false) String clientCode,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getLocationOverview(clientCode, date));
     }
 
@@ -350,6 +325,7 @@ public class DashboardController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getPunchSummary(date, start, end, clientCode));
     }
 
@@ -367,6 +343,7 @@ public class DashboardController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getStaffSummaryFull(date, start, end, clientCode));
     }
 
@@ -384,6 +361,7 @@ public class DashboardController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(required = false) String clientCode) {
+        clientCode = DashboardAccess.requireTenantWide(clientCode);
         return ResponseEntity.ok(dashservice.getStaffSummaryFull(date, start, end, clientCode));
     }
 }
